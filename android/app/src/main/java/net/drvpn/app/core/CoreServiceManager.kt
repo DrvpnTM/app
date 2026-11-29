@@ -154,6 +154,7 @@ object CoreServiceManager {
             LogUtil.e(AppConfig.TAG, "StartCore-Manager: $message", e)
             MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, message)
             NotificationManager.cancelNotification()
+            watchdogScope.launch { runCatching { net.drvpn.app.handler.DiagnosticsReporter.report("start_failure") } }
             return false
         }
     }
@@ -209,7 +210,10 @@ object CoreServiceManager {
     private suspend fun renewFirefoxPass(fx: net.drvpn.app.handler.FirefoxVpnManager) {
         if (!isRunning() || isReloading) return
         val renewed = runCatching { fx.ensurePass() }
-            .onFailure { LogUtil.w(AppConfig.TAG, "FirefoxVpn: pass renewal failed: ${it.message}") }
+            .onFailure {
+                LogUtil.w(AppConfig.TAG, "FirefoxVpn: pass renewal failed: ${it.message}")
+                runCatching { net.drvpn.app.handler.DiagnosticsReporter.report("firefox_pass") }
+            }
             .isSuccess
         if (renewed && isRunning() && !isReloading) withContext(Dispatchers.Main) { reloadCore() }
     }
