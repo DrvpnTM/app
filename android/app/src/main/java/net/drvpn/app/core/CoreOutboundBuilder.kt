@@ -242,6 +242,20 @@ object CoreOutboundBuilder {
                 settings.user = profileItem.username.orEmpty()
                 settings.pass = profileItem.password.orEmpty()
             }
+            // Firefox VPN: a Fastly HTTPS proxy authenticated by a Bearer pass on the CONNECT.
+            if (net.drvpn.app.handler.FirefoxVpnManager.isFirefox(profileItem)) {
+                net.drvpn.app.handler.FirefoxVpnManager.cachedPass()?.let { pass ->
+                    settings.headers = mapOf("Proxy-Authorization" to "Bearer $pass")
+                }
+            }
+        }
+
+        // An HTTP profile carrying a security (Firefox VPN's TLS) tunnels CONNECT over TLS.
+        if (profileItem.security.isNotNullEmpty()) {
+            outboundBean?.streamSettings?.let {
+                val sni = populateTransportSettings(it, profileItem)
+                populateTlsSettings(it, profileItem, sni)
+            }
         }
 
         return outboundBean

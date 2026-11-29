@@ -629,6 +629,12 @@
     <string name="title_static_ip">Static IP</string>
     <string name="title_google_flow_unlocker">Google Flow unlocker</string>
     <string name="title_gemini_unlocker">Gemini unlocker</string>
+    <string name="firefox_vpn_section">Firefox VPN</string>
+    <string name="firefox_vpn_add">Add Firefox VPN servers</string>
+    <string name="firefox_vpn_add_hint">Sign in with a Mozilla account — or create one on the same page — to use Firefox\'s free VPN</string>
+    <string name="firefox_login_success">Firefox VPN is ready</string>
+    <string name="firefox_login_failed">Firefox sign-in failed</string>
+    <string name="firefox_servers_updated">Firefox VPN servers updated</string>
     <string name="home_download">Download</string>
     <string name="home_upload">Upload</string>
     <string name="kill_switch_title">Kill switch (prevent IP leaks)</string>

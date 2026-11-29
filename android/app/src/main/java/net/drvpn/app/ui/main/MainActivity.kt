@@ -87,6 +87,13 @@ class MainActivity : HelperBaseComponentActivity() {
             if (restartService || selectedProfileSaved) LauncherManager.restartService(this)
         }
 
+    private val firefoxLoginLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode != RESULT_OK) return@registerForActivityResult
+            mainViewModel.onAction(MainAction.RefreshGroups)
+            toastSuccess(R.string.firefox_login_success)
+        }
+
     private val settingsActivityLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             val restartService = SettingsChangeManager.consumeRestartService()
@@ -145,6 +152,7 @@ class MainActivity : HelperBaseComponentActivity() {
                     is MainAction.EditServer -> editServer(action.guid, action.profile)
                     is MainAction.ShareClipboard -> shareToClipboard(action.guid)
                     is MainAction.ShareFullContent -> shareFullContentAsync(action.guid)
+                    MainAction.FirefoxVpn -> addFirefoxVpn()
                     else -> mainViewModel.onAction(action)
                 }
             },
@@ -277,6 +285,31 @@ class MainActivity : HelperBaseComponentActivity() {
             putExtra("subscriptionId", mainViewModel.uiState.value.selectedGroupId)
         }
         profileEditorLauncher.launch(intent)
+    }
+
+    /**
+     * Firefox VPN: already signed in → just refresh the server list in the background; otherwise open
+     * Mozilla's sign-in page, which loads the servers on success.
+     */
+    private fun addFirefoxVpn() {
+        if (net.drvpn.app.handler.FirefoxVpnManager.isSignedIn()) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                val ok = runCatching {
+                    net.drvpn.app.handler.FirefoxVpnManager.syncServers()
+                    runCatching { net.drvpn.app.handler.FirefoxVpnManager.ensurePass() }
+                }.isSuccess
+                withContext(Dispatchers.Main) {
+                    if (ok) {
+                        mainViewModel.onAction(MainAction.RefreshGroups)
+                        toastSuccess(R.string.firefox_servers_updated)
+                    } else {
+                        toastError(R.string.firefox_login_failed)
+                    }
+                }
+            }
+        } else {
+            firefoxLoginLauncher.launch(Intent(this, net.drvpn.app.ui.FirefoxLoginActivity::class.java))
+        }
     }
 
     private fun importQRcode() {

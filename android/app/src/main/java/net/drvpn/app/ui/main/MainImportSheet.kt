@@ -123,6 +123,17 @@ fun ImportSheet(onDismiss: () -> Unit, onAction: (MainAction) -> Unit, onFromPho
                 }
             }
 
+            PreferenceGroupHeader(stringResource(R.string.firefox_vpn_section))
+            SettingsGroup(dividerInset = 60.dp) {
+                SettingsMenuItem(
+                    icon = painterResource(R.drawable.ic_firefox_24dp),
+                    title = stringResource(R.string.firefox_vpn_add),
+                    subtitle = stringResource(R.string.firefox_vpn_add_hint),
+                    iconTint = IosOrange,
+                    onClick = { onAction(MainAction.FirefoxVpn) }
+                )
+            }
+
             PreferenceGroupHeader(stringResource(R.string.import_section_manual))
             SettingsGroup(dividerInset = 60.dp) {
                 manualProtocols.forEach { (item, color) ->

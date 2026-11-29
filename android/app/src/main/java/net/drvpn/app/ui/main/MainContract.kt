@@ -94,6 +94,9 @@ sealed interface MainAction {
      * Used by the Static IP / Google Flow / Gemini unlocker menu items.
      */
     data class SmartUnlock(val probeUrl: String) : MainAction
+
+    /** Firefox VPN: sign in to Mozilla (if needed) and load its server list into the app. */
+    data object FirefoxVpn : MainAction
     data class DismissAnnouncement(val id: String) : MainAction
     data class ShareQRCode(val guid: String) : MainAction
     data class ShareClipboard(val guid: String) : MainAction
