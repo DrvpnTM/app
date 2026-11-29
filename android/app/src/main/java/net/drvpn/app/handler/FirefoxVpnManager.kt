@@ -350,18 +350,19 @@ object FirefoxVpnManager {
         val resource = url.path.ifEmpty { "/" } + (url.query?.let { "?$it" } ?: "")
         val ts = (System.currentTimeMillis() / 1000).toString()
         val nonce = bytesToHex(ByteArray(6).also { SecureRandom().nextBytes(it) })
-        val hash = if (payload.isEmpty()) "" else Base64.encodeToString(
-            MessageDigest.getInstance("SHA-256").digest("hawk.1.payload\napplication/json\n$payload\n".toByteArray()),
-            Base64.NO_WRAP
+        // FxA's Hawk uses hex (not base64) for both the payload hash and the MAC — verified against
+        // the armanlife/arman-vpn-client (Go) and ProxyArc/ArcVeePN (Java) clients.
+        val hash = if (payload.isEmpty()) "" else bytesToHex(
+            MessageDigest.getInstance("SHA-256").digest("hawk.1.payload\napplication/json\n$payload\n".toByteArray())
         )
         val normalized = listOf("hawk.1.header", ts, nonce, method.uppercase(), resource, url.host.lowercase(), port.toString(), hash, "", "")
             .joinToString("\n")
         val mac = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key, "HmacSHA256")) }
-        val macB64 = Base64.encodeToString(mac.doFinal(normalized.toByteArray()), Base64.NO_WRAP)
+        val macHex = bytesToHex(mac.doFinal(normalized.toByteArray()))
         return buildString {
             append("Hawk id=\"").append(id).append("\", ts=\"").append(ts).append("\", nonce=\"").append(nonce)
             if (hash.isNotEmpty()) append("\", hash=\"").append(hash)
-            append("\", mac=\"").append(macB64).append('"')
+            append("\", mac=\"").append(macHex).append('"')
         }
     }
 
