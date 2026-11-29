@@ -21,10 +21,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
-enum class OnboardingStep { Country, Language, Subscription }
+enum class OnboardingStep { Intro, Country, Language, Subscription }
 
 data class OnboardingUiState(
-    val step: OnboardingStep = OnboardingStep.Country,
+    val step: OnboardingStep = OnboardingStep.Intro,
     val region: Region? = null,
     /** Language code from [Language]; null until the user reaches or picks on the language step. */
     val languageCode: String? = null,
@@ -68,6 +68,7 @@ class OnboardingViewModel(application: Application) : BaseViewModel(application)
             is OnboardingAction.SetSubLink -> _uiState.update { it.copy(subLink = action.text) }
             OnboardingAction.Next -> _uiState.update { state ->
                 when (state.step) {
+                    OnboardingStep.Intro -> state.copy(step = OnboardingStep.Country)
                     OnboardingStep.Country -> {
                         val region = state.region ?: return@update state
                         state.copy(
@@ -81,7 +82,13 @@ class OnboardingViewModel(application: Application) : BaseViewModel(application)
             }
 
             OnboardingAction.Back -> _uiState.update {
-                it.copy(step = if (it.step == OnboardingStep.Subscription) OnboardingStep.Language else OnboardingStep.Country)
+                it.copy(
+                    step = when (it.step) {
+                        OnboardingStep.Subscription -> OnboardingStep.Language
+                        OnboardingStep.Language -> OnboardingStep.Country
+                        else -> OnboardingStep.Intro
+                    }
+                )
             }
             OnboardingAction.Finish -> finish()
         }

@@ -4,6 +4,13 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.viewModels
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -78,7 +85,7 @@ class OnboardingActivity : BaseComponentActivity() {
             AppLocaleManager.setApplicationLanguage(code)
         }
 
-        BackHandler(enabled = uiState.step != OnboardingStep.Country) {
+        BackHandler(enabled = uiState.step != OnboardingStep.Intro) {
             viewModel.onAction(OnboardingAction.Back)
         }
 
@@ -88,6 +95,10 @@ class OnboardingActivity : BaseComponentActivity() {
 
 @Composable
 private fun OnboardingScreen(state: OnboardingUiState, onAction: (OnboardingAction) -> Unit) {
+    if (state.step == OnboardingStep.Intro) {
+        IntroTour(onDone = { onAction(OnboardingAction.Next) })
+        return
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -220,6 +231,98 @@ private fun LanguageList(selectedCode: String?, onSelect: (String) -> Unit, modi
                 onClick = { onSelect(code) },
             )
         }
+    }
+}
+
+private data class IntroSlide(val icon: Int, val title: Int, val body: Int)
+
+private val introSlides = listOf(
+    IntroSlide(R.drawable.ic_power_24dp, R.string.intro_connect_title, R.string.intro_connect_body),
+    IntroSlide(R.drawable.ic_proxies_24dp, R.string.intro_servers_title, R.string.intro_servers_body),
+    IntroSlide(R.drawable.ic_add_24dp, R.string.intro_add_title, R.string.intro_add_body),
+    IntroSlide(R.drawable.ic_more_vert_24dp, R.string.intro_more_title, R.string.intro_more_body),
+    IntroSlide(R.drawable.ic_settings_24dp, R.string.intro_settings_title, R.string.intro_settings_body),
+)
+
+/**
+ * First-run feature tour: a swipeable set of slides, one per main part of the app. "Skip" or finishing
+ * the last slide hands control back to the setup steps ([onDone]).
+ */
+@Composable
+private fun IntroTour(onDone: () -> Unit) {
+    val pagerState = rememberPagerState(pageCount = { introSlides.size })
+    val scope = rememberCoroutineScope()
+    val isLast = pagerState.currentPage == introSlides.lastIndex
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onDone) { Text(stringResource(R.string.onboarding_skip)) }
+        }
+        HorizontalPager(state = pagerState, modifier = Modifier.weight(1f)) { page ->
+            val slide = introSlides[page]
+            Column(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Image(
+                    painter = painterResource(slide.icon),
+                    contentDescription = null,
+                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier.size(96.dp),
+                )
+                Spacer(Modifier.height(28.dp))
+                Text(
+                    text = stringResource(slide.title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = stringResource(slide.body),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.padding(vertical = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            repeat(introSlides.size) { index ->
+                val active = index == pagerState.currentPage
+                Box(
+                    modifier = Modifier
+                        .size(if (active) 10.dp else 7.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(
+                            if (active) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
+                        )
+                )
+            }
+        }
+        Button(
+            onClick = {
+                if (isLast) onDone()
+                else scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(vertical = 14.dp),
+        ) {
+            Text(stringResource(if (isLast) R.string.onboarding_start else R.string.onboarding_next))
+        }
+        Spacer(Modifier.height(12.dp))
     }
 }
 

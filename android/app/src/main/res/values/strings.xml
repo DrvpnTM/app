@@ -576,6 +576,16 @@
     <string name="onboarding_next">Next</string>
     <string name="onboarding_back">Back</string>
     <string name="onboarding_start">Start</string>
+    <string name="intro_connect_title">One tap to connect</string>
+    <string name="intro_connect_body">The big button on the home screen turns the VPN on and off. Above it you see your status, speed, and connected time.</string>
+    <string name="intro_servers_title">Your servers</string>
+    <string name="intro_servers_body">The Servers tab lists every server with its ping. Pick one by hand, or let the app connect to the fastest that really works.</string>
+    <string name="intro_add_title">Add servers</string>
+    <string name="intro_add_body">Tap + to add servers by QR code, clipboard, file, or a subscription link — or sign in to Firefox\'s free VPN with a Mozilla account.</string>
+    <string name="intro_more_title">More tools</string>
+    <string name="intro_more_body">The ⋮ menu on the Servers tab has Static IP, the Gemini and Google Flow unlockers, ping-test all, sort, and update.</string>
+    <string name="intro_settings_title">Settings &amp; menu</string>
+    <string name="intro_settings_body">The side menu opens routing, per-app proxy, gaming mode, backup, and the country and language you picked here.</string>
     <string name="onboarding_drawer_title">Country &amp; language</string>
     <string name="ping_filter_show_all">Show servers without ping</string>
     <string name="ping_filter_test_all">Ping all</string>
