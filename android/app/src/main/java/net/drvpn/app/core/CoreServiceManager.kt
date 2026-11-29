@@ -186,20 +186,32 @@ object CoreServiceManager {
      */
     private fun startFirefoxPassKeeper() {
         firefoxPassJob?.cancel()
-        if (!net.drvpn.app.handler.FirefoxVpnManager.isFirefox(currentConfig)) return
+        val fx = net.drvpn.app.handler.FirefoxVpnManager
+        if (!fx.isFirefox(currentConfig)) return
         firefoxPassJob = watchdogScope.launch {
+            // If the pass the core just started with is missing or past its rotation point, mint one
+            // now (off this thread) and reload so the tunnel authenticates. The initial CONNECT may
+            // fail until this lands; the reload fixes it within a few seconds.
+            if (fx.cachedPass() == null || System.currentTimeMillis() >= fx.passRotationAt()) {
+                renewFirefoxPass(fx)
+            }
             while (isActive) {
-                val rotateAt = net.drvpn.app.handler.FirefoxVpnManager.passRotationAt()
+                val rotateAt = fx.passRotationAt()
                 val wait = (rotateAt - System.currentTimeMillis()).coerceIn(30_000L, 60 * 60_000L)
                 delay(wait)
                 if (!isActive || !isRunning() || isReloading) continue
-                if (!net.drvpn.app.handler.FirefoxVpnManager.isFirefox(currentConfig)) return@launch
-                val renewed = runCatching { net.drvpn.app.handler.FirefoxVpnManager.ensurePass() }
-                    .onFailure { LogUtil.w(AppConfig.TAG, "FirefoxVpn: pass renewal failed: ${it.message}") }
-                    .isSuccess
-                if (renewed) withContext(Dispatchers.Main) { reloadCore() }
+                if (!fx.isFirefox(currentConfig)) return@launch
+                renewFirefoxPass(fx)
             }
         }
+    }
+
+    private suspend fun renewFirefoxPass(fx: net.drvpn.app.handler.FirefoxVpnManager) {
+        if (!isRunning() || isReloading) return
+        val renewed = runCatching { fx.ensurePass() }
+            .onFailure { LogUtil.w(AppConfig.TAG, "FirefoxVpn: pass renewal failed: ${it.message}") }
+            .isSuccess
+        if (renewed && isRunning() && !isReloading) withContext(Dispatchers.Main) { reloadCore() }
     }
 
     // ---------- Dr VPN: emergency extra hop ----------
@@ -330,10 +342,9 @@ object CoreServiceManager {
         val config = MmkvManager.decodeServerConfig(guid) ?: error("Failed to decode server config")
 
         LogUtil.i(AppConfig.TAG, "StartCore-Manager: Starting core loop for ${config.remarks}")
-        // Firefox VPN: mint/renew the proxy pass before the config is built, so the CONNECT carries it.
-        if (net.drvpn.app.handler.FirefoxVpnManager.isFirefox(config)) {
-            net.drvpn.app.handler.FirefoxVpnManager.ensurePass()
-        }
+        // Firefox VPN uses whatever pass is already cached here; minting is never done on this path,
+        // because it blocks and startForeground() runs just below. startFirefoxPassKeeper() mints and
+        // reloads off-thread when the cached pass is missing or stale.
         val result = CoreConfigManager.getV2rayConfig(service, guid)
         LogUtil.d(AppConfig.TAG, result.content)
         if (!result.status) {

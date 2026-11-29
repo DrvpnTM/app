@@ -294,7 +294,10 @@ class MainActivity : HelperBaseComponentActivity() {
     private fun addFirefoxVpn() {
         if (net.drvpn.app.handler.FirefoxVpnManager.isSignedIn()) {
             lifecycleScope.launch(Dispatchers.IO) {
-                val ok = runCatching { net.drvpn.app.handler.FirefoxVpnManager.syncServers() }.isSuccess
+                val ok = runCatching {
+                    net.drvpn.app.handler.FirefoxVpnManager.syncServers()
+                    runCatching { net.drvpn.app.handler.FirefoxVpnManager.ensurePass() }
+                }.isSuccess
                 withContext(Dispatchers.Main) {
                     if (ok) {
                         mainViewModel.onAction(MainAction.RefreshGroups)

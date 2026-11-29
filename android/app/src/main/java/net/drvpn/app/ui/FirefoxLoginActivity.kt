@@ -141,6 +141,8 @@ class FirefoxLoginActivity : AppCompatActivity() {
                 if (!FirefoxVpnManager.isSessionVerified(token)) throw IllegalStateException("not verified")
                 FirefoxVpnManager.completeSignIn(email, token)
                 FirefoxVpnManager.syncServers()
+                // Warm the pass so the first connect doesn't have to mint one.
+                runCatching { FirefoxVpnManager.ensurePass() }
                 handled = true
                 withContext(Dispatchers.Main) {
                     Toast.makeText(this@FirefoxLoginActivity, R.string.firefox_login_success, Toast.LENGTH_SHORT).show()
