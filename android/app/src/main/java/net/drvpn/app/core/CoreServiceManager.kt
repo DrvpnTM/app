@@ -174,6 +174,32 @@ object CoreServiceManager {
         startNetworkMonitor(service)
         startWatchdog()
         startEmergencySearch(service)
+        startFirefoxPassKeeper()
+    }
+
+    // ---------- Firefox VPN: keep the proxy pass fresh and reload when it rotates ----------
+    private var firefoxPassJob: Job? = null
+
+    /**
+     * While a Firefox VPN server is connected, renews the proxy pass shortly before it expires and
+     * reloads the core so the new CONNECT carries it. Does nothing for any other server.
+     */
+    private fun startFirefoxPassKeeper() {
+        firefoxPassJob?.cancel()
+        if (!net.drvpn.app.handler.FirefoxVpnManager.isFirefox(currentConfig)) return
+        firefoxPassJob = watchdogScope.launch {
+            while (isActive) {
+                val rotateAt = net.drvpn.app.handler.FirefoxVpnManager.passRotationAt()
+                val wait = (rotateAt - System.currentTimeMillis()).coerceIn(30_000L, 60 * 60_000L)
+                delay(wait)
+                if (!isActive || !isRunning() || isReloading) continue
+                if (!net.drvpn.app.handler.FirefoxVpnManager.isFirefox(currentConfig)) return@launch
+                val renewed = runCatching { net.drvpn.app.handler.FirefoxVpnManager.ensurePass() }
+                    .onFailure { LogUtil.w(AppConfig.TAG, "FirefoxVpn: pass renewal failed: ${it.message}") }
+                    .isSuccess
+                if (renewed) withContext(Dispatchers.Main) { reloadCore() }
+            }
+        }
     }
 
     // ---------- Dr VPN: emergency extra hop ----------
@@ -304,6 +330,10 @@ object CoreServiceManager {
         val config = MmkvManager.decodeServerConfig(guid) ?: error("Failed to decode server config")
 
         LogUtil.i(AppConfig.TAG, "StartCore-Manager: Starting core loop for ${config.remarks}")
+        // Firefox VPN: mint/renew the proxy pass before the config is built, so the CONNECT carries it.
+        if (net.drvpn.app.handler.FirefoxVpnManager.isFirefox(config)) {
+            net.drvpn.app.handler.FirefoxVpnManager.ensurePass()
+        }
         val result = CoreConfigManager.getV2rayConfig(service, guid)
         LogUtil.d(AppConfig.TAG, result.content)
         if (!result.status) {
@@ -386,6 +416,8 @@ object CoreServiceManager {
         watchdogJob = null
         emergencyJob?.cancel()
         emergencyJob = null
+        firefoxPassJob?.cancel()
+        firefoxPassJob = null
         val service = getService() ?: return false
 
         networkMonitor?.unregister()

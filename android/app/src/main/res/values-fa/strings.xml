@@ -629,6 +629,12 @@
     <string name="title_static_ip">IP ثابت</string>
     <string name="title_google_flow_unlocker">باز کردن Google Flow</string>
     <string name="title_gemini_unlocker">باز کردن Gemini</string>
+    <string name="firefox_vpn_section">وی‌پی‌ان فایرفاکس</string>
+    <string name="firefox_vpn_add">افزودن سرورهای وی‌پی‌ان فایرفاکس</string>
+    <string name="firefox_vpn_add_hint">با حساب موزیلا وارد شوید تا از وی‌پی‌ان رایگان فایرفاکس استفاده کنید</string>
+    <string name="firefox_login_success">وی‌پی‌ان فایرفاکس آماده است</string>
+    <string name="firefox_login_failed">ورود به فایرفاکس ناموفق بود</string>
+    <string name="firefox_servers_updated">سرورهای وی‌پی‌ان فایرفاکس به‌روزرسانی شد</string>
     <string name="home_download">دانلود</string>
     <string name="home_upload">آپلود</string>
     <string name="kill_switch_title">کیل‌سوییچ (جلوگیری از لو رفتن IP)</string>
