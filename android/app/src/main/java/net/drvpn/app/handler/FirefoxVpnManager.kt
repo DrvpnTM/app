@@ -184,14 +184,18 @@ object FirefoxVpnManager {
     private fun mintPass(): String {
         var access = accessToken(false)
         var r = guardian("GET", "/api/v1/fpn/token", access)
+        LogUtil.i(AppConfig.TAG, "FirefoxVpn: token GET -> HTTP ${r.status}${if (r.status >= 400) " body=${r.body.take(160)}" else ""}")
         if (r.status == 401) {
             access = accessToken(true)
             r = guardian("GET", "/api/v1/fpn/token", access)
+            LogUtil.i(AppConfig.TAG, "FirefoxVpn: token GET (after refresh) -> HTTP ${r.status}")
         }
         if (r.status == 403) {
             // Signed in, but the free VPN is not on for this account yet.
-            guardian("POST", "/api/v1/fpn/activate", access, "{}")
+            val act = guardian("POST", "/api/v1/fpn/activate", access, "{}")
+            LogUtil.i(AppConfig.TAG, "FirefoxVpn: activate -> HTTP ${act.status}${if (act.status >= 400) " body=${act.body.take(160)}" else ""}")
             r = guardian("GET", "/api/v1/fpn/token", access)
+            LogUtil.i(AppConfig.TAG, "FirefoxVpn: token GET (after activate) -> HTTP ${r.status}")
         }
         quotaFrom(r)?.let(::saveQuota)
         when (r.status) {
@@ -209,15 +213,9 @@ object FirefoxVpnManager {
         return pass
     }
 
-    /**
-     * A Guardian request. Mozilla's CDN refuses some regions (451) by the literal path; a doubled
-     * leading slash reaches the same handler (as Arman VPN found), so that is tried next.
-     */
-    private fun guardian(method: String, path: String, access: String, body: String? = null): Resp {
-        val r = request(method, GUARDIAN + path, body, bearer = access)
-        if (r.status != 451) return r
-        return request(method, "$GUARDIAN/$path", body, bearer = access)
-    }
+    /** A Guardian request, always direct (the pass is issued to the real client IP; see [request]). */
+    private fun guardian(method: String, path: String, access: String, body: String? = null): Resp =
+        request(method, GUARDIAN + path, body, bearer = access, directOnly = true)
 
     /** Lifetime claimed by the JWT (exp - nbf, or exp - iat), applied from the moment it was received. */
     private fun passLifetimeMs(jwt: String): Long = runCatching {
@@ -400,15 +398,18 @@ object FirefoxVpnManager {
     private class Resp(val status: Int, val body: String, val headers: Map<String, String>)
 
     /**
-     * One HTTPS call to Mozilla. The app excludes itself from its own VPN, so a direct request goes
-     * out on the real network — which, in a censored region, is where Mozilla's hosts are blocked
-     * (vpn.mozilla.org may be blocked). So when the core is running, the request goes through the
-     * local proxy first (exiting from the active server), and falls back to direct otherwise. This is
-     * why a working server must be connected before Firefox VPN can be set up from such a region.
+     * One HTTPS call to Mozilla.
+     *
+     * The app excludes itself from its own VPN, so a "direct" request goes out on the real network.
+     * Guardian ([directOnly]) MUST be reached that way: it issues the proxy pass only to an eligible
+     * residential IP and rejects a datacenter/VPN exit with 451, so routing the mint through the
+     * tunnel breaks it. The sign-in and server-list hosts are a CDN that works from anywhere, so they
+     * try direct first and fall back to the local proxy (useful where those hosts are blocked directly;
+     * the mint still can't succeed there, which is an inherent limit of a censored network).
      */
-    private fun request(method: String, url: String, body: String? = null, bearer: String? = null, hawk: String? = null): Resp {
+    private fun request(method: String, url: String, body: String? = null, bearer: String? = null, hawk: String? = null, directOnly: Boolean = false): Resp {
         val port = SettingsManager.getHttpPort().takeIf { it > 0 } ?: 0
-        val routes = if (port > 0) listOf(port, 0) else listOf(0)
+        val routes = if (port > 0 && !directOnly) listOf(0, port) else listOf(0)
         var lastError: Exception? = null
         for (route in routes) {
             try {
