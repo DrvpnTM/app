@@ -184,18 +184,18 @@ object FirefoxVpnManager {
     private fun mintPass(): String {
         var access = accessToken(false)
         var r = guardian("GET", "/api/v1/fpn/token", access)
-        LogUtil.i(AppConfig.TAG, "FirefoxVpn: token GET -> HTTP ${r.status}${if (r.status >= 400) " body=${r.body.take(160)}" else ""}")
+        LogUtil.w(AppConfig.TAG, "FirefoxVpn: token GET -> HTTP ${r.status}${if (r.status >= 400) " body=${r.body.take(160)}" else ""}")
         if (r.status == 401) {
             access = accessToken(true)
             r = guardian("GET", "/api/v1/fpn/token", access)
-            LogUtil.i(AppConfig.TAG, "FirefoxVpn: token GET (after refresh) -> HTTP ${r.status}")
+            LogUtil.w(AppConfig.TAG, "FirefoxVpn: token GET (after refresh) -> HTTP ${r.status}")
         }
         if (r.status == 403) {
             // Signed in, but the free VPN is not on for this account yet.
             val act = guardian("POST", "/api/v1/fpn/activate", access, "{}")
-            LogUtil.i(AppConfig.TAG, "FirefoxVpn: activate -> HTTP ${act.status}${if (act.status >= 400) " body=${act.body.take(160)}" else ""}")
+            LogUtil.w(AppConfig.TAG, "FirefoxVpn: activate -> HTTP ${act.status}${if (act.status >= 400) " body=${act.body.take(160)}" else ""}")
             r = guardian("GET", "/api/v1/fpn/token", access)
-            LogUtil.i(AppConfig.TAG, "FirefoxVpn: token GET (after activate) -> HTTP ${r.status}")
+            LogUtil.w(AppConfig.TAG, "FirefoxVpn: token GET (after activate) -> HTTP ${r.status}")
         }
         quotaFrom(r)?.let(::saveQuota)
         when (r.status) {
@@ -209,7 +209,7 @@ object FirefoxVpnManager {
         val expiresAt = System.currentTimeMillis() + passLifetimeMs(pass)
         store.encode(KEY_PASS, pass)
         store.encode(KEY_PASS_EXP, expiresAt)
-        LogUtil.i(AppConfig.TAG, "FirefoxVpn: new pass, valid ${(expiresAt - System.currentTimeMillis()) / 60000} min")
+        LogUtil.w(AppConfig.TAG, "FirefoxVpn: new pass, valid ${(expiresAt - System.currentTimeMillis()) / 60000} min")
         return pass
     }
 
