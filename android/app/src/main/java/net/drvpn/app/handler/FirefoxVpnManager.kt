@@ -6,10 +6,13 @@ import net.drvpn.app.AppConfig
 import net.drvpn.app.dto.entities.ProfileItem
 import net.drvpn.app.dto.entities.SubscriptionItem
 import net.drvpn.app.enums.EConfigType
+import net.drvpn.app.util.HttpUtil
 import net.drvpn.app.util.LogUtil
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.IOException
-import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -50,7 +53,7 @@ object FirefoxVpnManager {
     /** Firefox desktop's OAuth client: Guardian accepts only Firefox's tokens for the free VPN. */
     private const val FXA_CLIENT_ID = "5882386c6d801776"
     private const val FXA_SCOPE = "profile https://identity.mozilla.com/apps/vpn"
-    private const val GUARDIAN = "https://vpn.mozilla.com"
+    private const val GUARDIAN = "https://vpn.mozilla.org"
     private const val SERVER_LIST =
         "https://firefox.settings.services.mozilla.com/v1/buckets/main/collections/vpn-serverlist/records"
 
@@ -181,14 +184,18 @@ object FirefoxVpnManager {
     private fun mintPass(): String {
         var access = accessToken(false)
         var r = guardian("GET", "/api/v1/fpn/token", access)
+        LogUtil.w(AppConfig.TAG, "FirefoxVpn: token GET -> HTTP ${r.status}${if (r.status >= 400) " body=${r.body.take(160)}" else ""}")
         if (r.status == 401) {
             access = accessToken(true)
             r = guardian("GET", "/api/v1/fpn/token", access)
+            LogUtil.w(AppConfig.TAG, "FirefoxVpn: token GET (after refresh) -> HTTP ${r.status}")
         }
         if (r.status == 403) {
             // Signed in, but the free VPN is not on for this account yet.
-            guardian("POST", "/api/v1/fpn/activate", access, "{}")
+            val act = guardian("POST", "/api/v1/fpn/activate", access, "{}")
+            LogUtil.w(AppConfig.TAG, "FirefoxVpn: activate -> HTTP ${act.status}${if (act.status >= 400) " body=${act.body.take(160)}" else ""}")
             r = guardian("GET", "/api/v1/fpn/token", access)
+            LogUtil.w(AppConfig.TAG, "FirefoxVpn: token GET (after activate) -> HTTP ${r.status}")
         }
         quotaFrom(r)?.let(::saveQuota)
         when (r.status) {
@@ -202,19 +209,13 @@ object FirefoxVpnManager {
         val expiresAt = System.currentTimeMillis() + passLifetimeMs(pass)
         store.encode(KEY_PASS, pass)
         store.encode(KEY_PASS_EXP, expiresAt)
-        LogUtil.i(AppConfig.TAG, "FirefoxVpn: new pass, valid ${(expiresAt - System.currentTimeMillis()) / 60000} min")
+        LogUtil.w(AppConfig.TAG, "FirefoxVpn: new pass, valid ${(expiresAt - System.currentTimeMillis()) / 60000} min")
         return pass
     }
 
-    /**
-     * A Guardian request. Mozilla's CDN refuses some regions (451) by the literal path; a doubled
-     * leading slash reaches the same handler (as Arman VPN found), so that is tried next.
-     */
-    private fun guardian(method: String, path: String, access: String, body: String? = null): Resp {
-        val r = request(method, GUARDIAN + path, body, bearer = access)
-        if (r.status != 451) return r
-        return request(method, "$GUARDIAN/$path", body, bearer = access)
-    }
+    /** A Guardian request, always direct (the pass is issued to the real client IP; see [request]). */
+    private fun guardian(method: String, path: String, access: String, body: String? = null): Resp =
+        request(method, GUARDIAN + path, body, bearer = access, directOnly = true)
 
     /** Lifetime claimed by the JWT (exp - nbf, or exp - iat), applied from the moment it was received. */
     private fun passLifetimeMs(jwt: String): Long = runCatching {
@@ -396,35 +397,47 @@ object FirefoxVpnManager {
 
     private class Resp(val status: Int, val body: String, val headers: Map<String, String>)
 
-    private fun request(method: String, url: String, body: String? = null, bearer: String? = null, hawk: String? = null): Resp {
-        val conn = URL(url).openConnection() as HttpURLConnection
-        try {
-            conn.requestMethod = method
-            conn.connectTimeout = TIMEOUT_MS
-            conn.readTimeout = TIMEOUT_MS
-            conn.instanceFollowRedirects = false
-            conn.useCaches = false
-            conn.setRequestProperty("User-Agent", USER_AGENT)
-            conn.setRequestProperty("Accept", "application/json")
-            conn.setRequestProperty("Cache-Control", "no-cache")
-            bearer?.let { conn.setRequestProperty("Authorization", "Bearer $it") }
-            hawk?.let { conn.setRequestProperty("Authorization", it) }
-            if (body != null) {
-                val bytes = body.toByteArray()
-                conn.doOutput = true
-                conn.setRequestProperty("Content-Type", "application/json")
-                conn.setFixedLengthStreamingMode(bytes.size)
-                conn.outputStream.use { it.write(bytes) }
+    /**
+     * One HTTPS call to Mozilla.
+     *
+     * The app excludes itself from its own VPN, so a "direct" request goes out on the real network.
+     * Guardian ([directOnly]) MUST be reached that way: it issues the proxy pass only to an eligible
+     * residential IP and rejects a datacenter/VPN exit with 451, so routing the mint through the
+     * tunnel breaks it. The sign-in and server-list hosts are a CDN that works from anywhere, so they
+     * try direct first and fall back to the local proxy (useful where those hosts are blocked directly;
+     * the mint still can't succeed there, which is an inherent limit of a censored network).
+     */
+    private fun request(method: String, url: String, body: String? = null, bearer: String? = null, hawk: String? = null, directOnly: Boolean = false): Resp {
+        val port = SettingsManager.getHttpPort().takeIf { it > 0 } ?: 0
+        val routes = if (port > 0 && !directOnly) listOf(0, port) else listOf(0)
+        var lastError: Exception? = null
+        for (route in routes) {
+            try {
+                return requestVia(route, method, url, body, bearer, hawk)
+            } catch (e: Exception) {
+                lastError = e
             }
-            val status = conn.responseCode
-            val text = (if (status >= 400) conn.errorStream else conn.inputStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
-            val headers = conn.headerFields.orEmpty()
-                .filterKeys { it != null }
-                .mapKeys { it.key.lowercase(Locale.US) }
-                .mapValues { it.value.firstOrNull().orEmpty() }
-            return Resp(status, text, headers)
-        } finally {
-            conn.disconnect()
+        }
+        throw lastError ?: FirefoxException("Firefox VPN: request failed")
+    }
+
+    private fun requestVia(httpPort: Int, method: String, url: String, body: String?, bearer: String?, hawk: String?): Resp {
+        val client = HttpUtil.buildOkHttpClient(
+            TIMEOUT_MS, httpPort, SettingsManager.getSocksUsername(), SettingsManager.getSocksPassword(), false
+        )
+        val requestBody = body?.toRequestBody("application/json".toMediaType())
+        val builder = Request.Builder()
+            .url(url)
+            .method(method, requestBody)
+            .header("User-Agent", USER_AGENT)
+            .header("Accept", "application/json")
+            .header("Cache-Control", "no-cache")
+        bearer?.let { builder.header("Authorization", "Bearer $it") }
+        hawk?.let { builder.header("Authorization", it) }
+        client.newCall(builder.build()).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            val headers = response.headers.names().associate { it.lowercase(Locale.US) to (response.header(it).orEmpty()) }
+            return Resp(response.code, text, headers)
         }
     }
 

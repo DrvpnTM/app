@@ -297,6 +297,8 @@ class MainActivity : HelperBaseComponentActivity() {
                 val ok = runCatching {
                     net.drvpn.app.handler.FirefoxVpnManager.syncServers()
                     runCatching { net.drvpn.app.handler.FirefoxVpnManager.ensurePass() }
+                }.onFailure {
+                    net.drvpn.app.util.LogUtil.e(net.drvpn.app.AppConfig.TAG, "FirefoxVpn: add failed: ${it.message}", it)
                 }.isSuccess
                 withContext(Dispatchers.Main) {
                     if (ok) {

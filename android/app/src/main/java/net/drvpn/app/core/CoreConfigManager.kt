@@ -251,6 +251,7 @@ object CoreConfigManager {
         configureDns(configContext, v2rayConfig, policyGroupBalancerTags)
         configureLocalDns(configContext, v2rayConfig)
         configureRootModeDns(v2rayConfig)
+        configureFirefoxDns(primaryResolvedOutbound.profile, v2rayConfig)
 
         // (added by getDns / getCustomLocalDns) to use the balancer, then add
         // the catch-all balancer rule.
@@ -727,6 +728,31 @@ object CoreConfigManager {
      * proxy instead of leaking to (or being mis-resolved by) the local network resolver.
      * Independent of the local-DNS toggle, which is not exposed for root mode.
      */
+    /**
+     * Firefox VPN servers are a TCP-only HTTP CONNECT proxy, which cannot carry the device's raw
+     * UDP :53 DNS — those queries are silently dropped, so nothing resolves and no traffic flows.
+     * Force all :53 through the core's DNS module ("dns-out"), which answers over the configured DoH
+     * (an HTTPS/TCP request the CONNECT proxy does carry), regardless of the local-DNS setting.
+     */
+    private fun configureFirefoxDns(profile: ProfileItem, v2rayConfig: V2rayConfig) {
+        if (!net.drvpn.app.handler.FirefoxVpnManager.isFirefox(profile)) return
+        if (v2rayConfig.routing.rules.none { it.outboundTag == "dns-out" && it.port == "53" }) {
+            v2rayConfig.routing.rules.add(
+                0, V2rayConfig.RoutingBean.RulesBean(
+                    // Cover every inbound the different run modes use (VPN+hev / tun / proxy-only).
+                    inboundTag = arrayListOf("socks", "tun"),
+                    outboundTag = "dns-out",
+                    port = "53",
+                )
+            )
+        }
+        if (v2rayConfig.outbounds.none { it.protocol == "dns" && it.tag == "dns-out" }) {
+            v2rayConfig.outbounds.add(
+                V2rayConfig.OutboundBean(protocol = "dns", tag = "dns-out", settings = null, streamSettings = null, mux = null)
+            )
+        }
+    }
+
     private fun configureRootModeDns(v2rayConfig: V2rayConfig) {
         if (!SettingsManager.isRootMode()) return
 

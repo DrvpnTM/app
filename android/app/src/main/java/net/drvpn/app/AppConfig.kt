@@ -89,6 +89,9 @@ object AppConfig {
     const val PREF_GAMING_MODE = "pref_gaming_mode"
     /** Anonymous daily usage ping (StatsManager); on unless the user turns it off. */
     const val PREF_STATS_ENABLED = "pref_drvpn_stats_enabled"
+
+    /** Send a scrubbed diagnostic log to the owner's panel when a connection fails (DiagnosticsReporter). */
+    const val PREF_DIAG_ENABLED = "pref_drvpn_diag_enabled"
     const val PREF_UI_MODE_NIGHT = "pref_ui_mode_night"
     const val PREF_DYNAMIC_COLOR = "pref_dynamic_color"
     const val PREF_IPV6_ENABLED = "pref_ipv6_enabled"
