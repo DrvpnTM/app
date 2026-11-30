@@ -666,10 +666,11 @@ private fun ConnectButton(
                     style = Stroke(width = stroke, cap = StrokeCap.Round),
                 )
             } else {
+                // A clean, thin track ring (flatter and more modern than a dotted one).
                 drawCircle(
-                    color = glow.copy(alpha = 0.45f),
+                    color = glow.copy(alpha = 0.22f),
                     radius = this.size.minDimension / 2 - stroke,
-                    style = Stroke(width = stroke / 1.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 7.dp.toPx()))),
+                    style = Stroke(width = stroke * 0.8f),
                 )
             }
         }
@@ -689,34 +690,15 @@ private fun ConnectButton(
                 .focusHighlight(coreShape)
                 .clip(coreShape)
                 .background(Brush.linearGradient(listOf(top, bottom), start = Offset(0f, 0f), end = Offset(0f, Float.POSITIVE_INFINITY)))
-                .border(1.5.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0.05f))), coreShape)
+                .border(1.dp, glow.copy(alpha = 0.35f), coreShape)
                 .clickable(interactionSource = press, indication = null, onClick = onToggle),
         ) {
-            // A light sheen across the top half.
-            Canvas(Modifier.size(size * 0.68f)) {
-                drawOval(
-                    brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), Color.Transparent), endY = this.size.height * 0.55f),
-                    topLeft = Offset(this.size.width * 0.12f, this.size.height * 0.04f),
-                    size = androidx.compose.ui.geometry.Size(this.size.width * 0.76f, this.size.height * 0.48f),
-                )
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_power_24dp),
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(size * 0.21f),
-                )
-                Spacer(Modifier.height(size * 0.025f))
-                Text(
-                    text = stringResource(R.string.home_button_brand),
-                    color = Color.White,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = (size.value * 0.075f).sp,
-                    letterSpacing = 0.5.sp,
-                    maxLines = 1,
-                )
-            }
+            Icon(
+                painter = painterResource(R.drawable.ic_power_24dp),
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(size * 0.30f),
+            )
         }
     }
 }
