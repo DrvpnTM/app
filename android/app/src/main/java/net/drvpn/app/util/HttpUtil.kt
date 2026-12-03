@@ -238,8 +238,15 @@ object HttpUtil {
             .followSslRedirects(followRedirects)
 
         if (httpPort != 0) {
-            builder.proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress(LOOPBACK, httpPort)))
-            if (!proxyUsername.isNullOrBlank() && !proxyPassword.isNullOrBlank()) {
+            // The local inbound is SOCKS on Xray (no HTTP inbound is created for Xray builds) and
+            // HTTP otherwise. Using the wrong proxy type points okhttp at an inbound that speaks a
+            // different protocol, so every in-tunnel request silently fails.
+            val isSocks = Utils.isXray()
+            val proxyType = if (isSocks) Proxy.Type.SOCKS else Proxy.Type.HTTP
+            builder.proxy(Proxy(proxyType, InetSocketAddress(LOOPBACK, httpPort)))
+            // proxyAuthenticator only drives HTTP 407 auth; it is a no-op for SOCKS. The SOCKS
+            // inbound defaults to noauth, which is the normal case here.
+            if (!isSocks && !proxyUsername.isNullOrBlank() && !proxyPassword.isNullOrBlank()) {
                 builder.proxyAuthenticator { _, response ->
                     if (response.request.header("Proxy-Authorization") != null) {
                         null
