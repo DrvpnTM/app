@@ -58,7 +58,7 @@ object UpdateCheckerManager {
         )
 
         return@withContext if (compareVersions(latestVersion, BuildConfig.VERSION_NAME) > 0) {
-            val downloadUrl = getDownloadUrl(latestRelease, Build.SUPPORTED_ABIS[0])
+            val downloadUrl = getDownloadUrl(latestRelease, Build.SUPPORTED_ABIS)
             CheckUpdateResult(
                 hasUpdate = true,
                 latestVersion = latestVersion,
@@ -109,7 +109,13 @@ object UpdateCheckerManager {
 
     private fun isCountryEdition(): Boolean = BuildConfig.COUNTRY_CODE.isNotEmpty()
 
-    private fun getDownloadUrl(release: GitHubRelease, abi: String): String {
+    /**
+     * Picks the APK built for this device. [supportedAbis] is [Build.SUPPORTED_ABIS] in the device's
+     * preference order (e.g. arm64-v8a, armeabi-v7a). It matches the exact per-ABI asset first (so the
+     * download is smaller than the universal one), trying each ABI in turn, and falls back to the
+     * universal APK when the release has no matching split — rather than failing the update outright.
+     */
+    private fun getDownloadUrl(release: GitHubRelease, supportedAbis: Array<String>): String {
         if (isCountryEdition()) {
             // Country editions only ship a universal APK named DrVPN_<code>_<version>_universal.apk,
             // so the update keeps the same app name, id and the user's chosen language.
@@ -118,19 +124,25 @@ object UpdateCheckerManager {
                 ?: throw IllegalStateException("No APK found for this country edition")
         }
 
-        val fDroid = "fdroid"
-
-        val assetsByAbi = release.assets.filter {
-            (it.name.contains(abi, true))
+        val wantFdroid = BuildConfig.APPLICATION_ID.contains("fdroid", ignoreCase = true)
+        // Keep only this build flavor's APK assets (f-droid build updates to f-droid APKs, and vice versa).
+        val apks = release.assets.filter {
+            it.name.endsWith(".apk", true) && it.name.contains("fdroid", true) == wantFdroid
         }
 
-        val asset = if (BuildConfig.APPLICATION_ID.contains(fDroid, ignoreCase = true)) {
-            assetsByAbi.firstOrNull { it.name.contains(fDroid) }
-        } else {
-            assetsByAbi.firstOrNull { !it.name.contains(fDroid) }
+        // Exact per-ABI asset, e.g. "..._arm64-v8a.apk" — ".apk" boundary avoids x86 matching x86_64.
+        for (abi in supportedAbis) {
+            val match = apks.firstOrNull { it.name.endsWith("_$abi.apk", true) }
+                ?: apks.firstOrNull { it.name.contains("_$abi.", true) || it.name.contains("-$abi.", true) }
+            if (match != null) {
+                LogUtil.i(AppConfig.TAG, "Update APK for abi $abi: ${match.name}")
+                return match.browserDownloadUrl
+            }
         }
 
-        return asset?.browserDownloadUrl
+        // No split for this device's ABIs: fall back to the universal APK, then any APK.
+        val fallback = apks.firstOrNull { it.name.contains("universal", true) } ?: apks.firstOrNull()
+        return fallback?.also { LogUtil.i(AppConfig.TAG, "Update APK fallback: ${it.name}") }?.browserDownloadUrl
             ?: throw IllegalStateException("No compatible APK found")
     }
 }

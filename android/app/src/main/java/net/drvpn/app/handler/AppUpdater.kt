@@ -18,6 +18,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
 import net.drvpn.app.AppConfig
 import net.drvpn.app.BuildConfig
@@ -81,9 +82,17 @@ object AppUpdater {
     private fun apkFile(context: Context, version: String) =
         File(File(context.cacheDir, UPDATES_DIR).apply { mkdirs() }, "DrVPN-$version.apk")
 
+    /** How many connections to split a download across, and the smallest size worth splitting. */
+    private const val MAX_CONNECTIONS = 4
+    private const val MIN_SEGMENT_BYTES = 2L * 1024 * 1024
+
     /**
      * Downloads the APK of [version] from [url], reporting 0..100 (or -1 while the size is unknown),
      * directly first and through the app's local proxy when that fails. Null when both fail.
+     *
+     * For each route it first tries a parallel, multi-part download (several HTTP Range connections
+     * at once, faster on a fast link) and falls back to a single stream when the server has no Range
+     * support or the file is too small to split.
      */
     suspend fun download(context: Context, url: String, version: String, onProgress: (Int) -> Unit): File? =
         withContext(Dispatchers.IO) {
@@ -91,18 +100,114 @@ object AppUpdater {
             // Earlier versions' files are no longer needed.
             target.parentFile?.listFiles()?.filter { it != target }?.forEach { it.delete() }
             for (port in listOf(0, SettingsManager.getHttpPort())) {
-                if (downloadOnce(url, target, port, onProgress)) return@withContext target
+                val client = HttpUtil.buildOkHttpClient(
+                    30_000, port, SettingsManager.getSocksUsername(), SettingsManager.getSocksPassword(), followRedirects = true
+                )
+                if (downloadSegmented(client, url, target, onProgress)) return@withContext target
+                if (downloadOnce(client, url, target, onProgress)) return@withContext target
             }
             target.delete()
             null
         }
 
-    private fun downloadOnce(url: String, target: File, httpPort: Int, onProgress: (Int) -> Unit): Boolean {
+    /**
+     * Multi-part download: discovers the size with a `Range: bytes=0-0` probe and, when the server
+     * supports ranges and the file is large enough, pulls [MAX_CONNECTIONS] disjoint byte ranges in
+     * parallel into one pre-sized file. Returns false (so the caller falls back to a single stream)
+     * when ranges are unsupported, the size is unknown/too small, or any segment fails.
+     */
+    private suspend fun downloadSegmented(
+        client: okhttp3.OkHttpClient,
+        url: String,
+        target: File,
+        onProgress: (Int) -> Unit,
+    ): Boolean {
         val partial = File(target.path + ".part")
         return try {
-            val client = HttpUtil.buildOkHttpClient(
-                30_000, httpPort, SettingsManager.getSocksUsername(), SettingsManager.getSocksPassword(), followRedirects = true
-            )
+            val total = probeRangeSupport(client, url)
+            if (total < MIN_SEGMENT_BYTES) return false
+
+            val connections = minOf(MAX_CONNECTIONS.toLong(), total / MIN_SEGMENT_BYTES).toInt().coerceAtLeast(2)
+            val segmentSize = total / connections
+            partial.delete()
+            java.io.RandomAccessFile(partial, "rw").use { it.setLength(total) }
+
+            val done = java.util.concurrent.atomic.AtomicLong(0)
+            val lastPercent = java.util.concurrent.atomic.AtomicInteger(-2)
+            val ok = kotlinx.coroutines.coroutineScope {
+                (0 until connections).map { i ->
+                    val start = i * segmentSize
+                    val end = if (i == connections - 1) total - 1 else start + segmentSize - 1
+                    kotlinx.coroutines.async(Dispatchers.IO) {
+                        downloadSegment(client, url, partial, start, end) { chunk ->
+                            val d = done.addAndGet(chunk)
+                            val percent = (d * 100 / total).toInt()
+                            if (lastPercent.getAndSet(percent) != percent) onProgress(percent)
+                        }
+                    }
+                }.awaitAll().all { it }
+            }
+
+            if (ok && partial.length() == total && partial.renameTo(target)) {
+                onProgress(100)
+                true
+            } else {
+                partial.delete()
+                false
+            }
+        } catch (e: Exception) {
+            LogUtil.w(AppConfig.TAG, "Segmented download failed: ${e.message}")
+            partial.delete()
+            false
+        }
+    }
+
+    /** Returns the content length when the server serves Range requests, else -1. */
+    private fun probeRangeSupport(client: okhttp3.OkHttpClient, url: String): Long {
+        return try {
+            val request = Request.Builder().url(url).header("Range", "bytes=0-0").get().build()
+            client.newCall(request).execute().use { response ->
+                // 206 + "Content-Range: bytes 0-0/<total>" means ranges are supported.
+                if (response.code != 206) return -1
+                response.header("Content-Range")?.substringAfter('/', "")?.toLongOrNull() ?: -1
+            }
+        } catch (e: Exception) {
+            -1
+        }
+    }
+
+    /** Downloads one byte range [[start]..[end]] into [partial] at its offset; [onChunk] gets each read's size. */
+    private fun downloadSegment(
+        client: okhttp3.OkHttpClient,
+        url: String,
+        partial: File,
+        start: Long,
+        end: Long,
+        onChunk: (Long) -> Unit,
+    ): Boolean {
+        val request = Request.Builder().url(url).header("Range", "bytes=$start-$end").get().build()
+        return client.newCall(request).execute().use { response ->
+            if (response.code != 206) return false
+            val body = response.body ?: return false
+            java.io.RandomAccessFile(partial, "rw").use { raf ->
+                raf.seek(start)
+                body.byteStream().use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        raf.write(buffer, 0, n)
+                        onChunk(n.toLong())
+                    }
+                }
+            }
+            true
+        }
+    }
+
+    private fun downloadOnce(client: okhttp3.OkHttpClient, url: String, target: File, onProgress: (Int) -> Unit): Boolean {
+        val partial = File(target.path + ".part")
+        return try {
             client.newCall(Request.Builder().url(url).get().build()).execute().use { response ->
                 if (!response.isSuccessful) return false
                 val body = response.body ?: return false
@@ -129,7 +234,7 @@ object AppUpdater {
                 partial.renameTo(target)
             }
         } catch (e: Exception) {
-            LogUtil.w(AppConfig.TAG, "Update download failed (port $httpPort): ${e.message}")
+            LogUtil.w(AppConfig.TAG, "Update download failed: ${e.message}")
             false
         } finally {
             partial.delete()

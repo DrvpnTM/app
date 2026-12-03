@@ -34,6 +34,9 @@ import kotlin.random.Random
 
 object SettingsManager {
 
+    // MMKV key for the daemon's active dynamic SOCKS port, so the UI process resolves the same port.
+    private const val RUNTIME_SOCKS_PORT_KEY = "pref_drvpn_runtime_socks_port"
+
     @Volatile
     private var runtimeSocksPort: Int? = null
 
@@ -263,7 +266,12 @@ object SettingsManager {
     fun getSocksPort(): Int {
         val port =
             if (IsDynamicSocksPort()) {
-                runtimeSocksPort ?: refreshRuntimeSocksPort()
+                // runtimeSocksPort is process-local; the daemon owns the real port and persists it to
+                // MMKV in refreshRuntimeSocksPort(). Other processes (UI) read it from MMKV so every
+                // process agrees on the port. Only generate a fresh one if nothing is stored yet.
+                runtimeSocksPort
+                    ?: MmkvManager.decodeSettingsString(RUNTIME_SOCKS_PORT_KEY)?.toIntOrNull()
+                    ?: refreshRuntimeSocksPort()
             } else {
                 Utils.parseInt(MmkvManager.decodeSettingsString(AppConfig.PREF_SOCKS_PORT), AppConfig.PORT_SOCKS.toInt())
             }
@@ -274,6 +282,8 @@ object SettingsManager {
     fun refreshRuntimeSocksPort(): Int? {
         if (IsDynamicSocksPort()) {
             runtimeSocksPort = generateRandomSocksPort()
+            // Persist so other processes (UI) resolve the same port the daemon is using.
+            MmkvManager.encodeSettings(RUNTIME_SOCKS_PORT_KEY, runtimeSocksPort.toString())
             return runtimeSocksPort
         }
         return null
