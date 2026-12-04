@@ -73,6 +73,13 @@ object AppConfig {
     const val PREF_DRVPN_SUB_AUTO_MIGRATED = "pref_drvpn_sub_auto_migrated"
     const val PREF_DRVPN_AUTO_RECONNECT = "pref_drvpn_auto_reconnect"
 
+    // Inactivity reminder: notify installed users who have not connected for over a week.
+    const val PREF_DRVPN_INSTALL_AT = "pref_drvpn_install_at"
+    const val PREF_DRVPN_LAST_CONNECT_AT = "pref_drvpn_last_connect_at"
+    const val PREF_DRVPN_REMINDER_NOTIFIED_AT = "pref_drvpn_reminder_notified_at"
+    const val PREF_DRVPN_INACTIVITY_REMINDER = "pref_drvpn_inactivity_reminder"
+    const val INACTIVITY_REMINDER_TASK_NAME = "inactivity_reminder"
+
     /** Extra hop chained to every server: off / before / after (ExtraHopManager). */
     const val PREF_EXTRA_HOP_MODE = "pref_extra_hop_mode"
     /** Which extra hop: "shield" (the built-in free tunnel) or "tunnel" (the user's WireGuard config). */

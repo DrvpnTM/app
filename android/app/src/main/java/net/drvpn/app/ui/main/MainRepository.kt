@@ -264,6 +264,10 @@ class MainRepository(
             SubscriptionUpdater.sync(app, forceReschedule = true)
         }
         SubscriptionUpdater.sync(app)
+
+        // Remind installed users who stop connecting (see EngagementReminder).
+        net.drvpn.app.handler.EngagementReminder.ensureInstallRecorded()
+        net.drvpn.app.handler.EngagementReminder.schedule(app)
     }
 
     override fun initAssets() {

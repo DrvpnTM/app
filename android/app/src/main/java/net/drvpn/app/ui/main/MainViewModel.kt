@@ -1388,6 +1388,7 @@ class MainViewModel(
         val stored = MmkvManager.decodeSettingsString(AppConfig.PREF_DRVPN_CONNECTED_AT)?.toLongOrNull()
         val since = if (resume && stored != null && stored > 0L) stored else System.currentTimeMillis()
         if (since != stored) MmkvManager.encodeSettings(AppConfig.PREF_DRVPN_CONNECTED_AT, since.toString())
+        net.drvpn.app.handler.EngagementReminder.recordConnect()
         _uiState.update { it.copy(connectedSince = since) }
     }
 
