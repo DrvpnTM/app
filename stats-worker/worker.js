@@ -41,6 +41,8 @@ const PING_COLUMNS = {
   lon: 'REAL',
   city: "TEXT NOT NULL DEFAULT '?'",
   server: "TEXT NOT NULL DEFAULT '?'",
+  ok: 'INTEGER NOT NULL DEFAULT 0',       // successful connections that day
+  fails: "TEXT NOT NULL DEFAULT '{}'",    // failed connections by reason: {"timeout":N,...}
 };
 
 let schemaReady = null;
@@ -143,6 +145,21 @@ const json = (body, status = 200, extra = {}) =>
 const cleanName = (value, max) => String(value ?? '').replace(/[^\p{L}\p{N} ._+()\-]/gu, '').trim().slice(0, max);
 const clean = (value, max) => String(value ?? '').replace(/[^\w.\-]/g, '').slice(0, max);
 const day = (offset = 0) => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10);
+
+// Connection outcomes from a ping. Bounded and sanitized so nothing unexpected is stored.
+const outcomeOk = (o) => Math.min(Math.max(parseInt(o?.ok) || 0, 0), 100000);
+const outcomeFails = (o) => {
+  const out = {};
+  const f = o?.fail;
+  if (f && typeof f === 'object') {
+    for (const [k, v] of Object.entries(f)) {
+      const key = String(k).replace(/[^a-z_]/g, '').slice(0, 20);
+      const n = Math.min(Math.max(parseInt(v) || 0, 0), 100000);
+      if (key && n) out[key] = n;
+    }
+  }
+  return JSON.stringify(out);
+};
 const short = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'K' : String(n)).replace('.0', '');
 
 /** What went wrong, in words the owner can act on. */
@@ -178,16 +195,18 @@ async function ping(request, env) {
     await ensureSchema(env);
     await env.DB.batch([
       env.DB.prepare(
-        `INSERT INTO pings (day, id, version, region, hop, gaming, connects, brand, model, android, country, lat, lon, city, server)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO pings (day, id, version, region, hop, gaming, connects, brand, model, android, country, lat, lon, city, server, ok, fails)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (day, id) DO UPDATE SET version = excluded.version, region = excluded.region,
            hop = excluded.hop, gaming = excluded.gaming, connects = MAX(pings.connects, excluded.connects),
            brand = excluded.brand, model = excluded.model, android = excluded.android,
-           country = excluded.country, lat = excluded.lat, lon = excluded.lon, city = excluded.city, server = excluded.server`
+           country = excluded.country, lat = excluded.lat, lon = excluded.lon, city = excluded.city, server = excluded.server,
+           ok = MAX(pings.ok, excluded.ok), fails = excluded.fails`
       ).bind(today, id, clean(body.v, 16) || '?', clean(body.region, 8) || 'other', clean(body.hop, 12) || 'off',
         body.gaming ? 1 : 0, Math.min(Math.max(parseInt(body.connects) || 0, 0), 10000),
         cleanName(body.brand, 30) || '?', cleanName(body.model, 40) || '?', clean(body.android, 8) || '?',
-        country, lat, lon, city, clean(body.server, 12) || '?'),
+        country, lat, lon, city, clean(body.server, 12) || '?',
+        outcomeOk(body.outcomes), outcomeFails(body.outcomes)),
       env.DB.prepare('INSERT OR IGNORE INTO installs (id, first) VALUES (?, ?)').bind(id, today),
     ]);
   } catch (e) {
@@ -281,6 +300,30 @@ async function computeStats(env, rangeDays) {
 
   const totalUsers = (await first(env.DB.prepare('SELECT COUNT(*) AS n FROM installs'))).n || 0;
 
+  // Connection success rate over the window: successes vs failures grouped by coarse reason.
+  const okSum = (await first(env.DB.prepare('SELECT COALESCE(SUM(ok), 0) AS ok FROM pings WHERE day >= ?').bind(start))).ok || 0;
+  const failRows = await all(env.DB.prepare(
+    "SELECT fails FROM pings WHERE day >= ? AND fails IS NOT NULL AND fails <> '{}'"
+  ).bind(start));
+  const failMap = {};
+  let failTotal = 0;
+  for (const r of failRows) {
+    let obj; try { obj = JSON.parse(r.fails); } catch { obj = null; }
+    if (obj) for (const [k, v] of Object.entries(obj)) {
+      const n = Number(v) || 0;
+      failMap[k] = (failMap[k] || 0) + n;
+      failTotal += n;
+    }
+  }
+  const attempts = okSum + failTotal;
+  const outcomes = {
+    ok: okSum,
+    fail: failTotal,
+    attempts,
+    rate: attempts ? Math.round((okSum / attempts) * 1000) / 10 : null,
+    reasons: Object.entries(failMap).map(([k, n]) => ({ k, n })).sort((a, b) => b.n - a.n),
+  };
+
   return {
     rangeDays,
     updated: new Date().toISOString(),
@@ -308,6 +351,7 @@ async function computeStats(env, rangeDays) {
     },
     // One point per user area (approximate IP location, rounded to ~11 km), for the map.
     points,
+    outcomes,
     rowsRead,
   };
 }

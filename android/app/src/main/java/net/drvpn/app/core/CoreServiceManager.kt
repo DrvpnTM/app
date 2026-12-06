@@ -121,6 +121,7 @@ object CoreServiceManager {
 
     fun onOpenVpnFailed(service: Service, message: String) {
         MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, message)
+        net.drvpn.app.handler.StatsManager.countOutcome(false, "openvpn")
     }
 
     /**
@@ -154,8 +155,27 @@ object CoreServiceManager {
             LogUtil.e(AppConfig.TAG, "StartCore-Manager: $message", e)
             MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, message)
             NotificationManager.cancelNotification()
+            net.drvpn.app.handler.StatsManager.countOutcome(false, classifyStartFailure(message))
             watchdogScope.launch { runCatching { net.drvpn.app.handler.DiagnosticsReporter.report("start_failure") } }
             return false
+        }
+    }
+
+    /**
+     * Maps a start-failure message to a small, non-identifying bucket for the anonymous success-rate
+     * stats. The raw message is never sent anywhere; only this coarse code is.
+     */
+    private fun classifyStartFailure(message: String): String {
+        val m = message.lowercase()
+        return when {
+            "timeout" in m || "timed out" in m -> "timeout"
+            "permission" in m || "revoked" in m || "vpnservice" in m || "prepare" in m -> "permission"
+            "unknownhost" in m || "resolve" in m || "dns" in m -> "dns"
+            "refused" in m || "reset" in m -> "refused"
+            "unreachable" in m || "network" in m -> "network"
+            "config" in m || "parse" in m || "json" in m || "outbound" in m -> "config"
+            "address already in use" in m || "bind" in m || "eaddrinuse" in m -> "port"
+            else -> "other"
         }
     }
 

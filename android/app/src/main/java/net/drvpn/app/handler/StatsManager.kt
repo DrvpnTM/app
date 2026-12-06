@@ -38,6 +38,7 @@ object StatsManager {
     private const val PREF_ID = "pref_drvpn_stats_id"
     private const val PREF_LAST_SENT = "pref_drvpn_stats_last_sent"
     private const val PREF_CONNECTS = "pref_drvpn_stats_connects"
+    private const val PREF_OUTCOMES = "pref_drvpn_stats_outcomes"
     private const val WORK_NAME = "drvpn_stats_ping"
     private const val NOTICE_URL = "https://raw.githubusercontent.com/DrvpnTM/app/main/notice.json"
 
@@ -53,6 +54,45 @@ object StatsManager {
             it.getOrNull(0).orEmpty() to (it.getOrNull(1)?.toIntOrNull() ?: 0)
         }
         MmkvManager.encodeSettings(PREF_CONNECTS, "$day|${if (stored == day) count + 1 else 1}")
+        // Every counted connection is a success; the fail buckets come from countOutcome(false, ...).
+        countOutcome(true)
+    }
+
+    /**
+     * Records one connection outcome for today so the owner can see the success rate and, for
+     * failures, a coarse reason. Fully anonymous: just small per-day counters, no addresses or logs.
+     * Stored as "day|{json}" where json is {"ok":N,"fail":{"<code>":N,...}}.
+     * [reasonCode] is a short failure bucket (e.g. "timeout", "dns"); ignored when [ok] is true.
+     */
+    @Synchronized
+    fun countOutcome(ok: Boolean, reasonCode: String? = null) {
+        val day = today()
+        val obj = parseOutcomes(day)
+        if (ok) {
+            obj.put("ok", obj.optInt("ok") + 1)
+        } else {
+            val code = sanitizeCode(reasonCode)
+            val fail = obj.optJSONObject("fail") ?: JSONObject()
+            fail.put(code, fail.optInt(code) + 1)
+            obj.put("fail", fail)
+        }
+        MmkvManager.encodeSettings(PREF_OUTCOMES, "$day|$obj")
+    }
+
+    /** Today's accumulated outcomes, or an empty object when the stored day is not today. */
+    private fun parseOutcomes(day: String): JSONObject {
+        val raw = MmkvManager.decodeSettingsString(PREF_OUTCOMES).orEmpty()
+        val sep = raw.indexOf('|')
+        if (sep > 0 && raw.substring(0, sep) == day) {
+            return runCatching { JSONObject(raw.substring(sep + 1)) }.getOrDefault(JSONObject())
+        }
+        return JSONObject()
+    }
+
+    /** Bound the failure reason to a tiny, non-identifying code so nothing leaks through it. */
+    private fun sanitizeCode(code: String?): String {
+        val c = code?.lowercase()?.replace(Regex("[^a-z_]"), "")?.take(20)
+        return if (c.isNullOrEmpty()) "other" else c
     }
 
     /** Once a day, in the background (kept when already scheduled). */
@@ -83,6 +123,8 @@ object StatsManager {
             .put("gaming", MmkvManager.decodeSettingsBool(AppConfig.PREF_GAMING_MODE, false))
             .put("server", serverKind())
             .put("connects", connects)
+            // Connection outcomes for the day: {"ok":N,"fail":{"timeout":N,...}} for the success rate.
+            .put("outcomes", parseOutcomes(day))
             // The phone, for the owner's "which phones" chart: maker, model, Android version.
             .put("brand", android.os.Build.MANUFACTURER.orEmpty().replaceFirstChar { it.uppercase() })
             .put("model", android.os.Build.MODEL.orEmpty())

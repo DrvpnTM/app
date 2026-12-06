@@ -162,6 +162,10 @@ td.rank{color:var(--faint);width:26px;font-size:13px}
 <div class="card"><h3>نوع سرور <em>از نسخهٔ ۰٫۲٫۶ ثبت می‌شود</em></h3><div class="chart"><canvas id="cServer"></canvas></div></div>
 <div class="card"><h3>بازگشت کاربران <em>نگهداشت هفتهٔ اول</em></h3><div id="tRetention" class="empty">–</div></div>
 </section>
+<section class="grid2 small" style="margin-top:14px">
+<div class="card"><h3>نرخ موفقیت اتصال <em>از نسخهٔ ۰٫۳٫۶ ثبت می‌شود</em></h3><div id="tSuccess" class="empty">–</div></div>
+<div class="card"><h3>علت نبودِ اتصال <em>دسته‌بندی ناشناس</em></h3><div id="tFailReasons" class="empty">–</div></div>
+</section>
 
 <div class="sect"><span style="background:var(--violet)"></span><h2>دستگاه‌ها</h2></div>
 <section class="grid">
@@ -180,6 +184,7 @@ const fa = (n) => Number(n || 0).toLocaleString('fa-IR');
 const REGION = { ir: 'ایران', cn: 'چین', ru: 'روسیه', other: 'سایر کشورها' };
 const HOP = { off: 'بدون حلقه', lantern: 'جادهٔ ابریشم', shield: 'دیوار چین', psiphon: 'PS Pro', tunnel: 'تونل دکتر', byedpi: 'ضد DPI دکتر', tor: 'CDN سیاه نا امن', emergency: 'حالت اضطراری' };
 const SERVER = { xray: 'سرور Xray', aether: 'Aether WARP', openvpn: 'Dr Open VPN', serverless: 'Dr Serverless', custom: 'کانفیگ دستی', group: 'گروه/زنجیر', '?': 'نسخهٔ قدیمی' };
+const FAIL_REASON = { timeout: 'اتمام زمان (تایم‌اوت)', permission: 'رد مجوز VPN', dns: 'خطای DNS/نام', refused: 'رد/قطع اتصال سرور', network: 'شبکه در دسترس نیست', config: 'کانفیگ نامعتبر', port: 'پورت اشغال', openvpn: 'خطای OpenVPN', other: 'سایر' };
 const SERVER_COLOR = { xray: '#2563eb', aether: '#f59e0b', openvpn: '#16a34a', serverless: '#7c3aed', custom: '#0d9488', group: '#db2777', '?': '#94a3b8' };
 const HOP_COLOR = { off: '#94a3b8', lantern: '#0d9488', shield: '#c62828', psiphon: '#f59e0b', tunnel: '#2563eb', byedpi: '#ea580c', tor: '#334155', emergency: '#db2777' };
 const PALETTE = ['#2563eb', '#7c3aed', '#16a34a', '#f59e0b', '#db2777', '#0d9488', '#64748b', '#ea580c', '#0891b2'];
@@ -271,6 +276,37 @@ function trend(id, cur, prev) {
   el.className = 'trend ' + (pct >= 0 ? 'up' : 'down');
   el.textContent = (pct >= 0 ? '▲ ' : '▼ ') + fa(Math.abs(pct)) + '٪';
 }
+function renderOutcomes(o) {
+  const succ = document.getElementById('tSuccess');
+  const reasons = document.getElementById('tFailReasons');
+  if (!o || !o.attempts) {
+    succ.className = 'empty'; succ.textContent = 'هنوز دادهٔ کافی نیست';
+    reasons.className = 'empty'; reasons.textContent = 'هنوز دادهٔ کافی نیست';
+    return;
+  }
+  const rate = o.rate == null ? 0 : o.rate;
+  const color = rate >= 90 ? 'var(--green)' : rate >= 70 ? 'var(--amber)' : 'var(--red)';
+  succ.className = '';
+  succ.innerHTML = '<div style="font-size:40px;font-weight:800;margin:18px 0 6px;color:' + color + '">' + fa(rate) + '٪</div>'
+    + '<p style="color:var(--muted);font-size:13px;line-height:1.9;margin:0">از ' + fa(o.attempts)
+    + ' تلاش برای اتصال، ' + fa(o.ok) + ' موفق و ' + fa(o.fail) + ' ناموفق بوده است.</p>';
+
+  const list = (o.reasons || []).filter((r) => r.n > 0);
+  if (!list.length) {
+    reasons.className = 'empty'; reasons.textContent = 'شکستی ثبت نشده';
+    return;
+  }
+  const max = Math.max.apply(null, list.map((r) => r.n));
+  reasons.className = '';
+  reasons.innerHTML = list.map((r) => {
+    const label = FAIL_REASON[r.k] || r.k;
+    const w = Math.round((r.n / max) * 100);
+    return '<div style="margin:0 0 10px"><div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px">'
+      + '<span>' + label + '</span><span style="color:var(--muted)">' + fa(r.n) + '</span></div>'
+      + '<div style="height:8px;border-radius:6px;background:var(--card2);overflow:hidden">'
+      + '<div style="height:100%;width:' + w + '%;background:var(--red);border-radius:6px"></div></div></div>';
+  }).join('');
+}
 function fillDays(series, n) {
   const map = Object.fromEntries(series.map((d) => [d.day, d]));
   const out = [];
@@ -313,6 +349,8 @@ async function load(fresh) {
     tRet.className = '';
     tRet.innerHTML = '<div style="font-size:40px;font-weight:800;margin:18px 0 6px">' + fa(retPct) + '٪</div><p style="color:var(--muted);font-size:13px;line-height:1.9;margin:0">از ' + fa(ret.cohort) + ' نصبی که ۷ تا ۱۳ روز پیش اولین بار دیده شدند، ' + fa(ret.back) + ' نصب در ۷ روز اخیر دوباره برنامه را باز کرده‌اند.</p>';
   } else { tRet.className = 'empty'; tRet.textContent = 'هنوز دادهٔ کافی نیست'; }
+
+  renderOutcomes(s.outcomes);
   document.getElementById('rngLabel').textContent = fa(s.rangeDays) + ' روز اخیر';
 
   document.getElementById('vUsers').textContent = fa(s.period.users);

@@ -16,6 +16,8 @@ CREATE TABLE IF NOT EXISTS pings (
   lon      REAL,                       -- approximate IP longitude, rounded to ~11 km
   city     TEXT NOT NULL DEFAULT '?',  -- IP city (Cloudflare), only shown as a per-city count, never per user
   server   TEXT NOT NULL DEFAULT '?',  -- kind of server in use: xray, aether, openvpn, serverless, custom, group
+  ok       INTEGER NOT NULL DEFAULT 0, -- successful connections that day (for the success rate)
+  fails    TEXT NOT NULL DEFAULT '{}', -- failed connections by coarse reason: {"timeout":N,"dns":N,...}
   PRIMARY KEY (day, id)
 );
 CREATE INDEX IF NOT EXISTS pings_day ON pings(day);

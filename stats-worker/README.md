@@ -50,5 +50,7 @@ panel read today, the database size and today's pings.
 
 - `https://drvpn-stats.<you>.workers.dev/stats`: active installs (today, 7 days, 30 days), all-time installs,
   and the last 7, 30 or 90 days by version, region, extra hop, server type, gaming mode, phone and place, plus
-  connections per day and week-1 retention.
+  connections per day, week-1 retention, and the connection success rate with a coarse reason breakdown for
+  failures (timeout, dns, permission, refused, network, config, port, openvpn, other) — all anonymous counters,
+  no addresses or logs.
 - Badge for the README: `https://img.shields.io/endpoint?url=https://drvpn-stats.<you>.workers.dev/badge&style=for-the-badge`
