@@ -37,6 +37,13 @@ class AngApplication : Application() {
 
         MmkvManager.initialize(this)
 
+        // One-time: make the hacker theme the look for existing installs too, not just fresh ones
+        // (the default only applies when the key is absent). Users can still switch afterwards.
+        if (MmkvManager.decodeSettingsBool(AppConfig.PREF_DRVPN_THEME_MIGRATED, false) != true) {
+            ThemeManager.setThemeStyle("hacker")
+            MmkvManager.encodeSettings(AppConfig.PREF_DRVPN_THEME_MIGRATED, true)
+        }
+
         AppLocaleManager.initialize(this)
 
         // Initialize WorkManager with the custom configuration

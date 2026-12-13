@@ -141,6 +141,27 @@ class MainViewModel(
         watchAutoPing()
         setupGroupTab()
         loadAnnouncement()
+        autoFetchFreeServersIfEmpty()
+    }
+
+    // So a fresh install does not show an empty server list and look broken, fetch the built-in
+    // free subscription immediately on open when it has no servers yet (the periodic updater may
+    // not have run). Runs once per process; retries on the next launch if it is still empty.
+    private var triedAutoFetchFreeServers = false
+    private fun autoFetchFreeServersIfEmpty() {
+        if (triedAutoFetchFreeServers) return
+        if (MmkvManager.decodeServerList(AppConfig.FREE_SUBSCRIPTION_ID).isNotEmpty()) return
+        triedAutoFetchFreeServers = true
+        launchLoading {
+            val result = withContext(ioDispatcher) {
+                runCatching { dataSource.updateConfigViaSubAll() }.getOrNull()
+            }
+            if ((result?.configCount ?: 0) > 0) {
+                autoPingedGroups.clear()
+                setupGroupTab(forceRefresh = true)
+                refreshSelectedGuid()
+            }
+        }
     }
 
     // ---------- App update (Dr VPN) ----------

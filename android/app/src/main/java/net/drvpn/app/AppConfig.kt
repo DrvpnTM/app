@@ -69,6 +69,8 @@ object AppConfig {
     const val PREF_DRVPN_SCAN_RANGE = "pref_drvpn_scan_range"
     const val PREF_DRVPN_SCAN_OFFSET = "pref_drvpn_scan_offset"
     const val PREF_DRVPN_THEME = "pref_drvpn_theme_v2"
+    // One-time flag: existing installs are flipped to the hacker theme once on upgrade.
+    const val PREF_DRVPN_THEME_MIGRATED = "pref_drvpn_theme_migrated_hacker"
     const val PREF_DRVPN_CONNECTED_AT = "pref_drvpn_connected_at"
     const val PREF_DRVPN_SUB_AUTO_MIGRATED = "pref_drvpn_sub_auto_migrated"
     const val PREF_DRVPN_AUTO_RECONNECT = "pref_drvpn_auto_reconnect"
