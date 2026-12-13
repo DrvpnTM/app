@@ -145,6 +145,76 @@ internal fun SignalBars(delayMillis: Long, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * One country in the picker: round flag, country name, how many servers it has, and the signal bars
+ * (plus ping) of its fastest server. Tapping it selects that fastest server.
+ */
+@Composable
+internal fun CountryLocationRow(
+    group: CountryGroupUiModel,
+    isSelected: Boolean,
+    fast: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val selectedLabel = if (isSelected) stringResource(R.string.acc_selected_server) else null
+    val shape = MaterialTheme.shapes.medium
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 2.dp)
+            .clip(shape)
+            .background(if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent)
+            .focusHighlight(shape)
+            .clickable(onClick = onClick)
+            .semantics { if (selectedLabel != null) stateDescription = selectedLabel }
+            .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val isCountry = group.country.length == 2
+        FlagCircle(group.flag, isCountry, fast = fast)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                serverRowTitle(group.country),
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                stringResource(R.string.country_server_count, group.count),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        val pingText = when {
+            group.bestDelayMillis > 0L -> "${group.bestDelayMillis}ms"
+            group.bestDelayMillis < 0L -> "✕"
+            else -> ""
+        }
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.clearAndSetSemantics {
+                if (pingText.isNotEmpty()) contentDescription = pingText
+            }
+        ) {
+            SignalBars(group.bestDelayMillis)
+            if (pingText.isNotEmpty()) {
+                Text(
+                    pingText,
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.offset(y = 2.dp)
+                )
+            }
+        }
+    }
+}
+
 @Composable
 internal fun ServerSectionHeader(text: String) {
     Text(

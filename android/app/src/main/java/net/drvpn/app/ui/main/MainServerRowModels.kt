@@ -34,6 +34,40 @@ internal val serverPingOrder: Comparator<ServerRowUiModel> =
         }
     }, { if (it.testDelayMillis > 0L) it.testDelayMillis else 0L })
 
+/** One country in the picker: its fastest server stands in for the whole country. */
+internal data class CountryGroupUiModel(
+    /** ISO country code, or "" when the location is unknown. */
+    val country: String,
+    val flag: String,
+    /** The fastest server in this country — the one a country tap selects. */
+    val bestGuid: String,
+    val bestDelayMillis: Long,
+    val count: Int,
+)
+
+/**
+ * Groups the server rows by country so the user picks a country instead of a single config; each
+ * country keeps its fastest server, and countries are ordered fastest first (untested, then failed).
+ */
+internal fun groupServersByCountry(rows: List<ServerRowUiModel>): List<CountryGroupUiModel> =
+    rows.groupBy { it.country }
+        .map { (country, list) ->
+            val best = list.minWithOrNull(serverPingOrder) ?: list.first()
+            CountryGroupUiModel(
+                country = country,
+                flag = best.flag,
+                bestGuid = best.guid,
+                bestDelayMillis = best.testDelayMillis,
+                count = list.size,
+            )
+        }
+        .sortedWith(
+            compareBy(
+                { when { it.bestDelayMillis > 0L -> 0; it.bestDelayMillis == 0L -> 1; else -> 2 } },
+                { if (it.bestDelayMillis > 0L) it.bestDelayMillis else 0L },
+            )
+        )
+
 internal data class ServerGroupUiState(
     val servers: List<ServersCache> = emptyList(),
     /** Rows shown in the list; may hide servers without a ping result (see MainUiState.showServersWithoutPing). */

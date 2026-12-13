@@ -61,8 +61,8 @@ internal fun ServerPickerSheet(
     testing: Boolean,
     onDismiss: () -> Unit,
 ) {
-    val sorted = rows.sortedWith(serverPingOrder)
-    val fast = sorted.take(3).takeWhile { it.testDelayMillis > 0L }.size
+    val countries = groupServersByCountry(rows)
+    val fast = countries.take(3).takeWhile { it.bestDelayMillis > 0L }.size
     val selectedCountry = rows.firstOrNull { it.guid == selectedGuid }?.country
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -97,16 +97,15 @@ internal fun ServerPickerSheet(
                         .height((LocalConfiguration.current.screenHeightDp * 0.5f).dp),
                     contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp)
                 ) {
-                    itemsIndexed(sorted, key = { _, row -> row.guid }) { index, row ->
-                        ServerLocationRow(
-                            row = row,
-                            isSelected = row.guid == selectedGuid,
+                    itemsIndexed(countries, key = { _, g -> g.country.ifEmpty { "__unknown__" } }) { index, group ->
+                        CountryLocationRow(
+                            group = group,
+                            isSelected = selectedCountry != null && group.country == selectedCountry,
                             fast = index < fast,
                             onClick = {
-                                onSelect(row.guid)
+                                onSelect(group.bestGuid)
                                 onDismiss()
                             },
-                            onMore = null,
                         )
                     }
                 }

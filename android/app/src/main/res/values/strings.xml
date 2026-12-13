@@ -537,6 +537,7 @@
     <string name="acc_add">Add configuration</string>
     <string name="acc_more">More options</string>
     <string name="acc_selected_server">Selected</string>
+    <string name="country_server_count">%1$d servers</string>
     <string name="acc_share_subscription">Share subscription link</string>
     <string name="acc_share_log">Share log</string>
     <string name="acc_remove">Remove proxy chain member</string>
@@ -685,7 +686,7 @@
     <string name="server_section_fast">Fastest</string>
     <string name="server_section_other">Other servers</string>
     <string name="home_sub_update">Update</string>
-    <string name="server_picker_title">Select server</string>
+    <string name="server_picker_title">Select country</string>
     <string name="check_title">Check &amp; speed test</string>
     <string name="check_speed_title">Speed test</string>
     <string name="check_via_vpn">Through VPN</string>
