@@ -172,7 +172,7 @@ fun SettingsScreen(
         )
     }
     var uiModeNight by rememberMmkvString(AppConfig.PREF_UI_MODE_NIGHT, "0")
-    var themeStyle by rememberMmkvString(AppConfig.PREF_DRVPN_THEME, "default")
+    var themeStyle by rememberMmkvString(AppConfig.PREF_DRVPN_THEME, "hacker")
     var autoReconnect by rememberMmkvBool(AppConfig.PREF_DRVPN_AUTO_RECONNECT, true)
     var statsEnabled by rememberMmkvBool(AppConfig.PREF_STATS_ENABLED, true)
     var extraHopMode by rememberMmkvString(AppConfig.PREF_EXTRA_HOP_MODE, ExtraHopMode.OFF.value)
@@ -220,6 +220,7 @@ fun SettingsScreen(
         stringResource(R.string.theme_forest),
         stringResource(R.string.theme_sunset),
         stringResource(R.string.theme_midnight),
+        stringResource(R.string.theme_hacker),
     )
     val themeValues = stringArrayResource(R.array.drvpn_theme_value).toList()
     val bypassLanEntries = stringArrayResource(R.array.vpn_bypass_lan).toList()

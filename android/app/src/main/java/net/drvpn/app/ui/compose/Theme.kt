@@ -136,7 +136,7 @@ object ThemeManager {
     val dynamicColorEnabled: StateFlow<Boolean> = _dynamicColorEnabled.asStateFlow()
 
     private val _themeStyle = MutableStateFlow(
-        MmkvManager.decodeSettingsString(AppConfig.PREF_DRVPN_THEME, "default") ?: "default"
+        MmkvManager.decodeSettingsString(AppConfig.PREF_DRVPN_THEME, "hacker") ?: "hacker"
     )
     val themeStyle: StateFlow<String> = _themeStyle.asStateFlow()
 
@@ -428,6 +428,41 @@ private val MidnightDark = DarkColor.copy(
     surfaceTint = Color(0xFFA9C7F4),
 )
 
+// "hacker": near-black terminal background with neon-green accents. Always dark, whatever the
+// night mode, so HackerLight mirrors HackerDark.
+private val HackerDark = DarkColor.copy(
+    primary = Color(0xFF00E676),            // neon terminal green
+    onPrimary = Color(0xFF04140B),          // near-black green
+    primaryContainer = Color(0xFF0B3C25),   // deep green
+    onPrimaryContainer = Color(0xFF7DFFB4),
+    secondary = Color(0xFF34D399),
+    onSecondary = Color(0xFF042016),
+    secondaryContainer = Color(0xFF0E3B2A),
+    onSecondaryContainer = Color(0xFFA7F3D0),
+    tertiary = Color(0xFF22FF88),
+    onTertiary = Color(0xFF05200F),
+    tertiaryContainer = Color(0xFF0C3A24),
+    onTertiaryContainer = Color(0xFF8CFFC0),
+    background = Color(0xFF070C09),          // almost black, green tint
+    onBackground = Color(0xFFDCF5E6),
+    surface = Color(0xFF0A110D),
+    onSurface = Color(0xFFDCF5E6),
+    surfaceVariant = Color(0xFF16211B),
+    onSurfaceVariant = Color(0xFF86A394),    // muted green-gray
+    outline = Color(0xFF274034),
+    outlineVariant = Color(0xFF18241E),
+    inverseSurface = Color(0xFFDCF5E6),
+    inverseOnSurface = Color(0xFF0A110D),
+    inversePrimary = Color(0xFF00E676),
+    surfaceContainerLowest = Color(0xFF060A08),
+    surfaceContainerLow = Color(0xFF0B120E),
+    surfaceContainer = Color(0xFF101914),
+    surfaceContainerHigh = Color(0xFF16231B),
+    surfaceContainerHighest = Color(0xFF1D2D23),
+    surfaceTint = Color(0xFF00E676),
+)
+private val HackerLight = HackerDark
+
 fun themeColorScheme(style: String, dark: Boolean) = when (style) {
     "neomorph" -> if (dark) NeoDark else NeoLight
     "glass" -> if (dark) GlassDark else GlassLight
@@ -435,6 +470,7 @@ fun themeColorScheme(style: String, dark: Boolean) = when (style) {
     "forest" -> if (dark) ForestDark else ForestLight
     "sunset" -> if (dark) SunsetDark else SunsetLight
     "midnight" -> if (dark) MidnightDark else MidnightLight
+    "hacker" -> HackerDark
     "material" -> if (dark) DarkColor else LightColor
     else -> if (dark) IosDark else IosLight
 }
@@ -522,13 +558,15 @@ fun AppTheme(
 ) {
     val dynamicColor by ThemeManager.dynamicColorEnabled.collectAsState()
     val themeStyle by ThemeManager.themeStyle.collectAsState()
+    // The hacker theme is always dark, so the status/navigation bars must use dark treatment too.
+    val effectiveDark = darkTheme || themeStyle == "hacker"
     val context = LocalContext.current
     val colorScheme = when {
         themeStyle == "default" && dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            if (effectiveDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
 
-        else -> themeColorScheme(themeStyle, darkTheme)
+        else -> themeColorScheme(themeStyle, effectiveDark)
     }
     val snackbarController = rememberAppSnackbarController()
 
@@ -538,14 +576,14 @@ fun AppTheme(
             val activity = view.context as? Activity ?: return@SideEffect
             val window = activity.window
             WindowCompat.getInsetsController(window, view).apply {
-                isAppearanceLightStatusBars = !darkTheme
-                isAppearanceLightNavigationBars = !darkTheme
+                isAppearanceLightStatusBars = !effectiveDark
+                isAppearanceLightNavigationBars = !effectiveDark
             }
         }
     }
 
     CompositionLocalProvider(
-        LocalDarkTheme provides darkTheme,
+        LocalDarkTheme provides effectiveDark,
         LocalThemeStyle provides themeStyle,
         LocalAppSnackbar provides snackbarController
     ) {
