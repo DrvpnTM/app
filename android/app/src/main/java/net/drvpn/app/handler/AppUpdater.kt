@@ -18,7 +18,9 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import net.drvpn.app.AppConfig
 import net.drvpn.app.BuildConfig
@@ -134,11 +136,11 @@ object AppUpdater {
 
             val done = java.util.concurrent.atomic.AtomicLong(0)
             val lastPercent = java.util.concurrent.atomic.AtomicInteger(-2)
-            val ok = kotlinx.coroutines.coroutineScope {
+            val ok = coroutineScope {
                 (0 until connections).map { i ->
                     val start = i * segmentSize
                     val end = if (i == connections - 1) total - 1 else start + segmentSize - 1
-                    kotlinx.coroutines.async(Dispatchers.IO) {
+                    async(Dispatchers.IO) {
                         downloadSegment(client, url, partial, start, end) { chunk ->
                             val d = done.addAndGet(chunk)
                             val percent = (d * 100 / total).toInt()
