@@ -310,6 +310,7 @@ fun MainScreen(
                     totalDown = uiState.totalDown,
                     isTesting = uiState.isTesting,
                     gamingMode = uiState.gamingMode,
+                    exitIp = uiState.exitIp,
                     onAction = onAction,
                     onOpenProxies = { selectedTab = MainTab.Proxies },
                     serverRows = homeGroupState.rows.ifEmpty { homeGroupState.allRows },

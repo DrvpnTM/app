@@ -12,7 +12,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.Canvas
@@ -33,9 +32,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
 import net.drvpn.app.ui.compose.ExtraHopBand
 import net.drvpn.app.ui.compose.ExtraHopSheet
+import net.drvpn.app.ui.compose.HopIcon
+import net.drvpn.app.ui.compose.hopStyle
+import net.drvpn.app.core.ExtraHopKind
+import net.drvpn.app.core.ExtraHopMode
+import net.drvpn.app.handler.MmkvManager
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -63,6 +67,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.font.FontFamily
@@ -95,7 +101,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import net.drvpn.app.util.DeviceUtil
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
@@ -107,13 +112,15 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Size
 import net.drvpn.app.ui.compose.themeSurface
 
 private val ConnectedColor = Color(0xFF34C759)
 
 /**
- * Hiddify-style home: active profile card, a large connect button, live status (timer + speed)
- * and the selected server card. Switches to two columns in landscape.
+ * Hacker-style home (design B / blackdey): radar fanning behind the power ring, a protection-time
+ * row, the current location, a recent + smart pair, an exit-IP map card and a traffic + engine pair.
+ * Switches to two columns in landscape.
  */
 @Composable
 internal fun MainHomeTab(
@@ -132,6 +139,7 @@ internal fun MainHomeTab(
     totalDown: Long,
     isTesting: Boolean,
     gamingMode: Boolean = false,
+    exitIp: String? = null,
     onAction: (MainAction) -> Unit,
     onOpenProxies: () -> Unit,
     serverRows: List<ServerRowUiModel> = emptyList(),
@@ -139,9 +147,7 @@ internal fun MainHomeTab(
 ) {
     val themeStyle = LocalThemeStyle.current
     val compactStyle = themeStyle == "forest" || themeStyle == "midnight"
-    // Pulling Home up (or tapping the handle / server card) opens the server picker sheet.
     var showPicker by rememberSaveable { mutableStateOf(false) }
-    // Tapping the chain band opens the chain sheet; [chainVersion] makes the band read it again.
     var showChain by rememberSaveable { mutableStateOf(false) }
     var chainVersion by remember { mutableStateOf(0) }
     if (showChain) {
@@ -152,6 +158,22 @@ internal fun MainHomeTab(
         }
     }
     val selectedRow = serverRows.firstOrNull { it.guid == selectedGuid }
+    // Smart = the fastest server that actually answered a ping (otherwise just the fastest row).
+    val smartRow = serverRows.filter { it.guid != selectedGuid }
+        .minWithOrNull(serverPingOrder)
+    // Recent = the server that was selected before the current one (kept for this process).
+    var prevSelected by remember { mutableStateOf(selectedGuid) }
+    var recentGuid by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(selectedGuid) {
+        if (selectedGuid != prevSelected) {
+            recentGuid = prevSelected
+            prevSelected = selectedGuid
+        }
+    }
+    val recentRow = serverRows.firstOrNull { it.guid == recentGuid && it.guid != selectedGuid }
+        ?: serverRows.filter { it.guid != selectedGuid && it.guid != smartRow?.guid }
+            .minWithOrNull(serverPingOrder)
+
     val openPicker: () -> Unit = { if (serverRows.isNotEmpty()) showPicker = true else onOpenProxies() }
     val latestOpen by rememberUpdatedState(openPicker)
     val pullUp = remember {
@@ -184,7 +206,6 @@ internal fun MainHomeTab(
             onDismiss = { showPicker = false }
         )
     }
-    // On a TV the remote starts on the connect button instead of the first control on screen.
     val isTv = DeviceUtil.isTv(LocalContext.current)
     val connectFocus = remember { FocusRequester() }
     var initialFocusDone by rememberSaveable { mutableStateOf(false) }
@@ -194,6 +215,18 @@ internal fun MainHomeTab(
             initialFocusDone = true
         }
     }
+
+    // Live rolling buffer of download speed, drawn as the traffic bar graph (design B).
+    val speedSamples = remember { mutableStateListOf<Long>() }
+    LaunchedEffect(speedDown, isRunning) {
+        if (isRunning) {
+            speedSamples.add(speedDown)
+            while (speedSamples.size > 28) speedSamples.removeAt(0)
+        } else {
+            speedSamples.clear()
+        }
+    }
+
     Column(modifier.fillMaxSize()) {
     BoxWithConstraints(
         Modifier
@@ -204,56 +237,103 @@ internal fun MainHomeTab(
         val landscape = maxWidth > maxHeight
         val availableHeight = maxHeight
         val connectBlock: @Composable () -> Unit = {
+            val connectSize = if (landscape) (availableHeight * 0.42f).coerceIn(110.dp, 170.dp)
+                else 160.dp
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    StatusPill(isRunning)
-                    // Gaming mode is switched in the side menu; Home only shows that it is on.
-                    if (gamingMode) GamingChip(true) { onAction(MainAction.ToggleGaming) }
+                if (gamingMode) {
+                    GamingChip(true) { onAction(MainAction.ToggleGaming) }
+                    Spacer(Modifier.height(10.dp))
                 }
-                Spacer(Modifier.height(if (landscape) 8.dp else 14.dp))
-                ConnectButton(
-                    isRunning = isRunning,
-                    onToggle = { onAction(MainAction.ToggleService) },
-                    themeStyle = themeStyle,
-                    focusRequester = connectFocus,
-                    // In landscape (phones on their side, TVs) the button shrinks with the height so the
-                    // status, timer and speed below it stay visible.
-                    size = if (landscape) (availableHeight * 0.42f).coerceIn(110.dp, 170.dp)
-                    else 170.dp * when (themeStyle) {
-                        "ocean" -> 1.08f
-                        "forest", "midnight" -> 0.90f
-                        "sunset" -> 1.04f
-                        else -> 1f
-                    },
-                )
-                Spacer(Modifier.height(12.dp))
-                if (!isRunning) {
-                    Text(
-                        text = stringResource(R.string.home_tap_to_connect),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (isRunning) {
-                    ConnectionTimer(connectedSince)
-                    Spacer(Modifier.height(12.dp))
-                    SpeedRow(up = speedUp, down = speedDown, totalUp = totalUp, totalDown = totalDown)
-                    if (statusText.isNotBlank()) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = statusText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable(onClick = { onAction(MainAction.TestCurrentServer) })
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                Box(contentAlignment = Alignment.TopCenter) {
+                    // The signature radar fanning out behind (and above) the power ring.
+                    RadarRings(isRunning = isRunning, size = connectSize * 2.4f)
+                    Box(
+                        Modifier.padding(top = connectSize * 0.55f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        ConnectButton(
+                            isRunning = isRunning,
+                            onToggle = { onAction(MainAction.ToggleService) },
+                            themeStyle = themeStyle,
+                            focusRequester = connectFocus,
+                            size = connectSize,
                         )
                     }
                 }
+                Spacer(Modifier.height(14.dp))
+                ProtectRow(isRunning = isRunning, since = connectedSince)
+                if (isRunning && statusText.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(onClick = { onAction(MainAction.TestCurrentServer) })
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
             }
         }
+        val cards: @Composable () -> Unit = {
+            CurrentLocationCard(
+                row = selectedRow,
+                fallbackName = selectedServerName,
+                isRunning = isRunning,
+                chainVersion = chainVersion,
+                onChainClick = { showChain = true },
+                onClick = openPicker,
+                onShowQr = selectedGuid?.let { guid -> { onAction(MainAction.ShareQRCode(guid)) } }
+            )
+            Spacer(Modifier.height(11.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                MiniLocationCard(
+                    label = stringResource(R.string.home_recent_location),
+                    icon = "🕐",
+                    row = recentRow,
+                    onClick = { recentRow?.let { onAction(MainAction.SelectServer(it.guid)) } },
+                    modifier = Modifier.weight(1f),
+                )
+                MiniLocationCard(
+                    label = stringResource(R.string.home_smart_location),
+                    icon = "⚡",
+                    row = smartRow,
+                    onClick = { onAction(MainAction.SelectFastest) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Spacer(Modifier.height(11.dp))
+            MapCard(
+                row = selectedRow,
+                fallbackName = selectedServerName,
+                exitIp = exitIp,
+                isRunning = isRunning,
+                chainVersion = chainVersion,
+                onChainClick = { showChain = true },
+            )
+            Spacer(Modifier.height(11.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                TrafficCard(
+                    samples = speedSamples,
+                    down = speedDown,
+                    totalDown = totalDown,
+                    modifier = Modifier.weight(1f),
+                )
+                EngineCard(
+                    row = selectedRow,
+                    isRunning = isRunning,
+                    onClick = openPicker,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (onFreeServer) {
+                Spacer(Modifier.height(11.dp))
+                FreeServerPromo()
+            }
+        }
+
         if (landscape) {
             Row(
                 modifier = Modifier
@@ -291,19 +371,7 @@ internal fun MainHomeTab(
                         onUpdate = { onAction(MainAction.UpdateSubscriptions) },
                     )
                     Spacer(Modifier.height(12.dp))
-                    LocationCard(
-                        row = selectedRow,
-                        fallbackName = selectedServerName,
-                        isRunning = isRunning,
-                        chainVersion = chainVersion,
-                        onChainClick = { showChain = true },
-                        onClick = openPicker,
-                        onShowQr = selectedGuid?.let { guid -> { onAction(MainAction.ShareQRCode(guid)) } }
-                    )
-                    if (onFreeServer) {
-                        Spacer(Modifier.height(12.dp))
-                        FreeServerPromo()
-                    }
+                    cards()
                 }
             }
         } else {
@@ -323,22 +391,10 @@ internal fun MainHomeTab(
                     subscription = subscription,
                     onUpdate = { onAction(MainAction.UpdateSubscriptions) },
                 )
-                Spacer(Modifier.height(if (compactStyle) 12.dp else 20.dp))
+                Spacer(Modifier.height(if (compactStyle) 10.dp else 14.dp))
                 connectBlock()
-                Spacer(Modifier.height(if (compactStyle) 12.dp else 20.dp))
-                LocationCard(
-                    row = selectedRow,
-                    fallbackName = selectedServerName,
-                    isRunning = isRunning,
-                    chainVersion = chainVersion,
-                    onChainClick = { showChain = true },
-                    onClick = openPicker,
-                    onShowQr = selectedGuid?.let { guid -> { onAction(MainAction.ShareQRCode(guid)) } }
-                )
-                if (onFreeServer) {
-                    Spacer(Modifier.height(12.dp))
-                    FreeServerPromo()
-                }
+                Spacer(Modifier.height(if (compactStyle) 14.dp else 20.dp))
+                cards()
             }
         }
     }
@@ -377,6 +433,37 @@ private fun PullUpHandle(onOpen: () -> Unit) {
     }
 }
 
+/** The protection line under the ring: timer · lock · "Protected", or a tap-to-connect hint. */
+@Composable
+private fun ProtectRow(isRunning: Boolean, since: Long?) {
+    if (!isRunning) {
+        Text(
+            text = stringResource(R.string.home_tap_to_connect),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        ConnectionTimer(since)
+        Box(
+            Modifier
+                .width(1.dp)
+                .height(18.dp)
+                .background(MaterialTheme.colorScheme.outlineVariant)
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text("🔒", fontSize = 13.sp)
+            Text(
+                stringResource(R.string.home_protected),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = ConnectedColor,
+            )
+        }
+    }
+}
+
 /** Elapsed connection time, ticking every second (HH:MM:SS). */
 @Composable
 private fun ConnectionTimer(since: Long?) {
@@ -392,57 +479,12 @@ private fun ConnectionTimer(since: Long?) {
     val text = String.format(Locale.US, "%02d:%02d:%02d", total / 3600, (total % 3600) / 60, total % 60)
     Text(
         text = text,
-        fontSize = 30.sp,
+        fontSize = 22.sp,
         fontWeight = FontWeight.ExtraBold,
         fontFamily = DrVpnFont,
-        style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum", textDirection = TextDirection.Ltr),
+        style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum", textDirection = TextDirection.Ltr),
         color = MaterialTheme.colorScheme.onSurface,
     )
-}
-
-@Composable
-private fun SpeedRow(up: Long, down: Long, totalUp: Long, totalDown: Long) {
-    val shape = MaterialTheme.shapes.large
-    Row(
-        modifier = Modifier
-            .widthIn(max = 360.dp)
-            .fillMaxWidth()
-            .themeSurface(shape)
-            .height(IntrinsicSize.Min)
-            .padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SpeedItem(arrow = "↓", label = stringResource(R.string.home_download), value = down.toSpeedString(), total = totalDown.toTrafficString(), color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-        Box(
-            Modifier
-                .fillMaxHeight()
-                .width(1.dp)
-                .background(MaterialTheme.colorScheme.outlineVariant)
-        )
-        SpeedItem(arrow = "↑", label = stringResource(R.string.home_upload), value = up.toSpeedString(), total = totalUp.toTrafficString(), color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.weight(1f))
-    }
-}
-
-@Composable
-private fun SpeedItem(arrow: String, label: String, value: String, total: String, color: Color, modifier: Modifier = Modifier) {
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(20.dp)
-                    .clip(CircleShape)
-                    .background(color.copy(alpha = 0.15f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(arrow, style = MaterialTheme.typography.labelMedium, color = color, fontWeight = FontWeight.Bold)
-            }
-            Spacer(Modifier.width(6.dp))
-            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
-        Text(total, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-    }
 }
 
 @Composable
@@ -469,7 +511,7 @@ internal fun FastestButton(busy: Boolean, onClick: () -> Unit) {
 
 /**
  * Compact subscription card: icon, name, usage and days left on one line, a slim usage bar, and a
- * clear "Update" pill (a spinning-arrow icon alone was not obvious to users).
+ * clear "Update" pill.
  */
 @Composable
 private fun ProfileCard(profileName: String, subscription: SubscriptionItem?, onUpdate: () -> Unit) {
@@ -526,7 +568,6 @@ private fun ProfileCard(profileName: String, subscription: SubscriptionItem?, on
     }
 }
 
-/** "136 MB of 33 GB · 177 days left" and a slim usage bar, from the subscription-userinfo header. */
 @Composable
 private fun SubscriptionUsage(sub: SubscriptionItem) {
     val total = sub.totalBytes
@@ -572,33 +613,6 @@ private fun SubscriptionUsage(sub: SubscriptionItem) {
     }
 }
 
-/** Small capsule above the connect button: coloured dot + connection state. */
-@Composable
-private fun StatusPill(isRunning: Boolean) {
-    val color = if (isRunning) ConnectedColor else MaterialTheme.colorScheme.onSurfaceVariant
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(color.copy(alpha = 0.12f))
-            .padding(horizontal = 14.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier
-                .size(8.dp)
-                .clip(CircleShape)
-                .background(color)
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = stringResource(if (isRunning) R.string.home_connected else R.string.connection_not_connected),
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = color,
-        )
-    }
-}
-
 @Composable
 private fun ConnectButton(
     isRunning: Boolean,
@@ -627,7 +641,6 @@ private fun ConnectButton(
     ), tween(600), label = "connectBottom")
     val glow by animateColorAsState(baseColor, tween(600), label = "connectGlow")
     val motion = rememberInfiniteTransition(label = "connect")
-    // A slow breath for the glow, and a ring that turns while connected.
     val breath by motion.animateFloat(0.85f, 1f, infiniteRepeatable(tween(1800), RepeatMode.Reverse), label = "breath")
     val spin by motion.animateFloat(0f, 360f, infiniteRepeatable(tween(6000, easing = LinearEasing)), label = "spin")
     val press = remember { MutableInteractionSource() }
@@ -647,7 +660,6 @@ private fun ConnectButton(
                 onClick(label = actionLabel) { onToggle(); true }
             },
     ) {
-        // Soft glow behind everything.
         Canvas(Modifier.size(size)) {
             drawCircle(
                 brush = Brush.radialGradient(
@@ -656,7 +668,6 @@ private fun ConnectButton(
                 radius = this.size.minDimension / 2 * if (animatedStyle) breath else 0.88f,
             )
         }
-        // The ring: a turning gradient arc when connected, a dotted circle when not.
         Canvas(Modifier.size(size * 0.86f).rotate(if (isRunning && animatedStyle) spin else 0f)) {
             val stroke = 3.dp.toPx()
             if (isRunning) {
@@ -666,7 +677,6 @@ private fun ConnectButton(
                     style = Stroke(width = stroke, cap = StrokeCap.Round),
                 )
             } else {
-                // A clean, thin track ring (flatter and more modern than a dotted one).
                 drawCircle(
                     color = glow.copy(alpha = 0.22f),
                     radius = this.size.minDimension / 2 - stroke,
@@ -674,7 +684,6 @@ private fun ConnectButton(
                 )
             }
         }
-        // The core: a glossy disc.
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -704,11 +713,50 @@ private fun ConnectButton(
 }
 
 /**
- * The selected server as design B draws it: round flag, country, protocol and signal bars on a
- * white card; tapping it opens the server picker.
+ * Concentric radar rings behind the power button: faint translucent discs, brightest at the centre,
+ * each with a thin edge ring, breathing slowly. Green follows the theme (tertiary while connected).
  */
 @Composable
-private fun LocationCard(
+private fun RadarRings(isRunning: Boolean, size: Dp, modifier: Modifier = Modifier) {
+    val color = if (isRunning) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
+    val motion = rememberInfiniteTransition(label = "radar")
+    val pulse by motion.animateFloat(
+        0.9f, 1.06f,
+        infiniteRepeatable(tween(2600), RepeatMode.Reverse),
+        label = "radarPulse"
+    )
+    Canvas(modifier.size(size)) {
+        val maxR = this.size.minDimension / 2f * pulse
+        val rings = 4
+        for (i in rings downTo 1) {
+            val r = maxR * (i / rings.toFloat())
+            drawCircle(color = color.copy(alpha = 0.05f + 0.045f * (rings - i)), radius = r)
+            drawCircle(color = color.copy(alpha = 0.18f), radius = r, style = Stroke(width = 1.2.dp.toPx()))
+        }
+    }
+}
+
+/** Section label used on the small cards: tiny coloured icon + muted title. */
+@Composable
+private fun CardLabel(icon: String, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(icon, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * The current location as design B draws it: round flag, country, protocol and signal bars; the
+ * extra hop (when on) is the card's top band. Tapping it opens the server picker.
+ */
+@Composable
+private fun CurrentLocationCard(
     row: ServerRowUiModel?,
     fallbackName: String,
     isRunning: Boolean,
@@ -718,58 +766,325 @@ private fun LocationCard(
     onShowQr: (() -> Unit)?,
 ) {
     val shape = MaterialTheme.shapes.large
-    // The extra hop, when on, is the card's top band: the chain reads hop, then server (as Hiddify).
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .themeSurface(shape, MaterialTheme.colorScheme.surface)
     ) {
     ExtraHopBand(isRunning, refresh = chainVersion, onClick = onChainClick)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .focusHighlight(shape)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (row != null) {
-            FlagCircle(row.flag, row.country.length == 2, size = 42.dp)
-        } else {
-            FlagCircle("", false, size = 42.dp)
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = row?.let { serverRowTitle(it) } ?: fallbackName.ifBlank { stringResource(R.string.home_no_server) },
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+    Column(Modifier.padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 12.dp)) {
+        CardLabel("📍", stringResource(R.string.home_current_location))
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusHighlight(shape)
+                .clickable(role = Role.Button, onClick = onClick),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             if (row != null) {
+                FlagCircle(row.flag, row.country.length == 2, size = 42.dp)
+            } else {
+                FlagCircle("", false, size = 42.dp)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
                 Text(
-                    text = row.typeDescription.replace(" / ", " · "),
-                    style = MaterialTheme.typography.bodySmall,
+                    text = row?.let { serverRowTitle(it) } ?: fallbackName.ifBlank { stringResource(R.string.home_no_server) },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (row != null) {
+                    Text(
+                        text = row.typeDescription.replace(" / ", " · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (row != null && row.testDelayMillis != 0L) {
+                SignalBars(row.testDelayMillis, Modifier.padding(horizontal = 6.dp))
+            }
+            if (onShowQr != null && row != null) {
+                IconButton(onClick = onShowQr, modifier = Modifier.focusHighlight(CircleShape)) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_qr_code_24dp),
+                        contentDescription = stringResource(R.string.qr_transfer_title),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+    }
+    }
+}
+
+/** A small location tile (recent / smart): label, flag + country, protocol or ping. */
+@Composable
+private fun MiniLocationCard(
+    label: String,
+    icon: String,
+    row: ServerRowUiModel?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = MaterialTheme.shapes.large
+    Column(
+        modifier = modifier
+            .themeSurface(shape, MaterialTheme.colorScheme.surface)
+            .focusHighlight(shape)
+            .clickable(enabled = row != null, role = Role.Button, onClick = onClick)
+            .padding(13.dp)
+    ) {
+        CardLabel(icon, label)
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            FlagCircle(row?.flag ?: "", (row?.country?.length ?: 0) == 2, size = 30.dp)
+            Spacer(Modifier.width(9.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = row?.let { serverRowTitle(it) } ?: "—",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = when {
+                        row == null -> stringResource(R.string.home_no_server)
+                        row.testDelayMillis > 0L -> "${row.testDelayMillis} ms"
+                        else -> row.protocol
+                    },
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
-        if (row != null && row.testDelayMillis != 0L) {
-            SignalBars(row.testDelayMillis, Modifier.padding(horizontal = 6.dp))
+    }
+}
+
+/** Stylised world-map card with the exit location, the public IP seen through the tunnel, and a
+ * chain (extra hop) row so the user can change the hop right from the IP section. */
+@Composable
+private fun MapCard(
+    row: ServerRowUiModel?,
+    fallbackName: String,
+    exitIp: String?,
+    isRunning: Boolean,
+    chainVersion: Int,
+    onChainClick: () -> Unit,
+) {
+    val shape = MaterialTheme.shapes.large
+    val line = MaterialTheme.colorScheme.primary
+    val node = MaterialTheme.colorScheme.tertiary
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .themeSurface(shape, MaterialTheme.colorScheme.surface),
+    ) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(150.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.fillMaxWidth().height(150.dp)) {
+            val w = this.size.width
+            val h = this.size.height
+            val stroke = Stroke(width = 1.2.dp.toPx())
+            // A couple of abstract latitude sweeps, like the mockup's faint world map.
+            val p1 = androidx.compose.ui.graphics.Path().apply {
+                moveTo(w * 0.05f, h * 0.62f)
+                quadraticBezierTo(w * 0.30f, h * 0.45f, w * 0.55f, h * 0.55f)
+                quadraticBezierTo(w * 0.80f, h * 0.64f, w * 0.97f, h * 0.48f)
+            }
+            val p2 = androidx.compose.ui.graphics.Path().apply {
+                moveTo(w * 0.05f, h * 0.35f)
+                quadraticBezierTo(w * 0.35f, h * 0.45f, w * 0.65f, h * 0.38f)
+                quadraticBezierTo(w * 0.85f, h * 0.33f, w * 0.97f, h * 0.42f)
+            }
+            drawPath(p1, color = line.copy(alpha = 0.30f), style = stroke)
+            drawPath(p2, color = line.copy(alpha = 0.22f), style = stroke)
+            // Exit node.
+            drawCircle(color = node.copy(alpha = 0.25f), radius = 10.dp.toPx(), center = Offset(w * 0.6f, h * 0.46f))
+            drawCircle(color = node, radius = 4.dp.toPx(), center = Offset(w * 0.6f, h * 0.46f))
         }
-        if (onShowQr != null && row != null) {
-            IconButton(onClick = onShowQr, modifier = Modifier.focusHighlight(CircleShape)) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_qr_code_24dp),
-                    contentDescription = stringResource(R.string.qr_transfer_title),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                .padding(horizontal = 16.dp, vertical = 9.dp)
+        ) {
+            Text(
+                text = row?.let { serverRowTitle(it) } ?: fallbackName.ifBlank { stringResource(R.string.home_no_server) },
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                stringResource(R.string.home_your_ip),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = if (isRunning) (exitIp ?: "…") else "—",
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontFamily = FontFamily.Monospace,
+                    textDirection = TextDirection.Ltr,
+                ),
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+    ChainRow(chainVersion = chainVersion, onClick = onChainClick)
+    }
+}
+
+/** A tappable chain row inside the IP card: the current extra hop (or "off") with a chevron; tapping
+ * it opens the chain sheet so the user can switch or turn the hop off. */
+@Composable
+private fun ChainRow(chainVersion: Int, onClick: () -> Unit) {
+    val mode = remember(chainVersion) { ExtraHopMode.from(MmkvManager.decodeSettingsString(AppConfig.PREF_EXTRA_HOP_MODE)) }
+    val kind = remember(chainVersion) { ExtraHopKind.from(MmkvManager.decodeSettingsString(AppConfig.PREF_EXTRA_HOP_KIND)) }
+    val on = mode != ExtraHopMode.OFF
+    val label = if (on) stringResource(hopStyle(kind).name) else stringResource(R.string.extra_hop_off_row)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .focusHighlight(RoundedCornerShape(0.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        HopIcon(if (on) kind else null, 24.dp)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                stringResource(R.string.title_extra_hop),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(
+            painter = painterResource(R.drawable.ic_chevron_right_24dp),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+/** Live download-traffic bar graph with the current speed and session total. */
+@Composable
+private fun TrafficCard(samples: List<Long>, down: Long, totalDown: Long, modifier: Modifier = Modifier) {
+    val shape = MaterialTheme.shapes.large
+    val bar = MaterialTheme.colorScheme.primary
+    val track = MaterialTheme.colorScheme.outlineVariant
+    Column(
+        modifier = modifier
+            .themeSurface(shape, MaterialTheme.colorScheme.surface)
+            .padding(13.dp)
+    ) {
+        CardLabel("📊", stringResource(R.string.home_traffic_title))
+        Spacer(Modifier.height(10.dp))
+        val peak = (samples.maxOrNull() ?: 1L).coerceAtLeast(1L)
+        Canvas(
+            Modifier
+                .fillMaxWidth()
+                .height(34.dp)
+        ) {
+            val count = 14
+            val gap = 3.dp.toPx()
+            val barW = (this.size.width - gap * (count - 1)) / count
+            val shown = samples.takeLast(count)
+            for (i in 0 until count) {
+                val v = shown.getOrNull(shown.size - count + i) ?: 0L
+                val frac = (v.toFloat() / peak).coerceIn(0.04f, 1f)
+                val barH = this.size.height * frac
+                val x = i * (barW + gap)
+                val on = v > 0L
+                drawRoundRect(
+                    color = if (on) bar else track,
+                    topLeft = Offset(x, this.size.height - barH),
+                    size = Size(barW, barH),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),
                 )
             }
         }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "↓ " + down.toSpeedString(),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+        Text(
+            text = totalDown.toTrafficString(),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
     }
+}
+
+/** The connection engine (protocol) card with the live state. */
+@Composable
+private fun EngineCard(row: ServerRowUiModel?, isRunning: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val shape = MaterialTheme.shapes.large
+    Column(
+        modifier = modifier
+            .themeSurface(shape, MaterialTheme.colorScheme.surface)
+            .focusHighlight(shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(13.dp)
+    ) {
+        CardLabel("⚙️", stringResource(R.string.home_engine_title))
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = row?.typeDescription?.replace(" / ", " · ") ?: "—",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(
+                Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(if (isRunning) ConnectedColor else MaterialTheme.colorScheme.onSurfaceVariant)
+            )
+            Text(
+                text = stringResource(if (isRunning) R.string.home_engine_connected else R.string.home_engine_idle),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
     }
 }
 

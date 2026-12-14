@@ -570,6 +570,15 @@
     <string name="home_connected">Connected</string>
     <string name="home_no_server">No server selected</string>
     <string name="home_current_server">Server</string>
+    <string name="home_protected">Protected</string>
+    <string name="home_current_location">Current location</string>
+    <string name="home_recent_location">Recent</string>
+    <string name="home_smart_location">Smart</string>
+    <string name="home_your_ip">Your IP</string>
+    <string name="home_traffic_title">Protected traffic</string>
+    <string name="home_engine_title">Connection engine</string>
+    <string name="home_engine_connected">Connected</string>
+    <string name="home_engine_idle">Not connected</string>
     <string name="region_iran">Iran</string>
     <string name="region_china">China</string>
     <string name="region_russia">Russia</string>

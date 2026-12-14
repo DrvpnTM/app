@@ -567,6 +567,15 @@
     <string name="home_connected">متصل</string>
     <string name="home_no_server">سروری انتخاب نشده</string>
     <string name="home_current_server">سرور</string>
+    <string name="home_protected">محافظت شده</string>
+    <string name="home_current_location">مکان فعلی</string>
+    <string name="home_recent_location">مکان اخیر</string>
+    <string name="home_smart_location">مکان هوشمند</string>
+    <string name="home_your_ip">IP شما</string>
+    <string name="home_traffic_title">ترافیک محافظت‌شده</string>
+    <string name="home_engine_title">موتور اتصال</string>
+    <string name="home_engine_connected">متصل</string>
+    <string name="home_engine_idle">متصل نیست</string>
     <string name="region_iran">ایران</string>
     <string name="region_china">چین</string>
     <string name="region_russia">روسیه</string>

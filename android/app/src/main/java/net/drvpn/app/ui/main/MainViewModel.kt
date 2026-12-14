@@ -1268,6 +1268,7 @@ class MainViewModel(
     // ---------- Auto-reconnect (Dr VPN) ----------
     private var healthJob: Job? = null
     private var healthFailures = 0
+    private var exitIpJob: Job? = null
     private var startRetries = 0
 
     private fun autoReconnectEnabled() = MmkvManager.decodeSettingsBool(AppConfig.PREF_DRVPN_AUTO_RECONNECT, true)
@@ -1411,13 +1412,33 @@ class MainViewModel(
         if (since != stored) MmkvManager.encodeSettings(AppConfig.PREF_DRVPN_CONNECTED_AT, since.toString())
         net.drvpn.app.handler.EngagementReminder.recordConnect()
         _uiState.update { it.copy(connectedSince = since) }
+        refreshExitIp()
+    }
+
+    /** Fetches the public IP seen through the tunnel, retrying a few times while it comes up. */
+    private fun refreshExitIp() {
+        exitIpJob?.cancel()
+        exitIpJob = viewModelScope.launch(ioDispatcher) {
+            repeat(4) {
+                kotlinx.coroutines.delay(1500)
+                if (!uiState.value.isRunning) return@launch
+                val info = runCatching { net.drvpn.app.handler.SpeedtestManager.getRemoteIPInfo() }.getOrNull()
+                val ip = info?.ipAddress?.takeIf { it.isNotBlank() }
+                if (ip != null) {
+                    if (uiState.value.isRunning) _uiState.update { it.copy(exitIp = ip) }
+                    return@launch
+                }
+            }
+        }
     }
 
     private fun markDisconnected() {
         healthJob?.cancel()
         healthJob = null
+        exitIpJob?.cancel()
+        exitIpJob = null
         MmkvManager.encodeSettings(AppConfig.PREF_DRVPN_CONNECTED_AT, "")
-        _uiState.update { it.copy(connectedSince = null, speedUp = 0L, speedDown = 0L, totalUp = 0L, totalDown = 0L) }
+        _uiState.update { it.copy(connectedSince = null, speedUp = 0L, speedDown = 0L, totalUp = 0L, totalDown = 0L, exitIp = null) }
     }
 
     /** Lowest-latency server with a successful ping in the selected group, if any. */

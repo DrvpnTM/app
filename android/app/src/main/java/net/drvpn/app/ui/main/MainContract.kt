@@ -54,6 +54,8 @@ data class MainUiState(
     val rescue: RescueState? = null,
     /** Gaming mode: only WireGuard servers, the lowest ping picked, no extra hop. */
     val gamingMode: Boolean = false,
+    /** Public IP seen by the outside world through the tunnel, fetched after connecting; null otherwise. */
+    val exitIp: String? = null,
 )
 
 /**
